@@ -122,9 +122,14 @@ service cloud.firestore {
       allow get: if on();
       allow list: if on() && resource.data.uid == me();
       allow create: if canPost() && okGroup(request.resource.data);
+      // Whoever runs a club sets its book and finish date
+      allow update: if canPost() && resource.data.uid == me() && resource.data.kind == 'club' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['book', 'due', 'past', 'since']) && okClub(request.resource.data);
       allow delete: if on() && resource.data.uid == me();
+      function okClub(d) {
+        return d.book is map && d.book.size() <= 5 && text(d.book.title, 200) && text(d.book.author, 200) && clean(d.book.title + ' ' + d.book.author) && text(d.due, 10) && d.past is list && d.past.size() <= 60 && d.past.join(' ').size() <= 9000 && d.since is timestamp && d.since <= request.time;
+      }
       function okGroup(d) {
-        return d.keys().hasOnly(['uid', 'user', 'kind', 'title', 'book', 'prompts', 'at']) && d.uid == me() && d.user == profile(me()).username && d.at == request.time && d.kind in ['buddy', 'challenge']
+        return d.keys().hasOnly(['uid', 'user', 'kind', 'title', 'book', 'prompts', 'at']) && d.uid == me() && d.user == profile(me()).username && d.at == request.time && d.kind in ['buddy', 'challenge', 'club']
           && text(d.title, 200) && d.title.size() > 0 && d.prompts is list && d.prompts.size() <= 30 && d.prompts.join(' ').size() <= 2500 && clean(d.title + ' ' + d.prompts.join(' ')) && d.book is map && d.book.size() <= 5;
       }
     }
@@ -147,8 +152,61 @@ service cloud.firestore {
       allow create: if canPost() && joined(request.resource.data.gid) && okNote(request.resource.data);
       allow delete: if on() && (resource.data.uid == me() || group(resource.data.gid).uid == me());
       function okNote(d) {
-        return d.keys().hasOnly(['gid', 'uid', 'user', 'text', 'n', 'at']) && d.uid == me() && d.user == profile(me()).username && d.at == request.time && text(d.text, 500) && d.text.size() > 0 && kind(d.text) && d.n is number && d.n >= 0 && d.n <= 100;
+        return d.keys().hasOnly(['gid', 'uid', 'user', 'text', 'n', 'at', 'ch', 'bk']) && d.get('ch', 0) is int && d.get('ch', 0) >= 0 && d.get('ch', 0) <= 300 && text(d.get('bk', ''), 130) && d.uid == me() && d.user == profile(me()).username && d.at == request.time && text(d.text, 500) && d.text.size() > 0 && kind(d.text) && d.n is number && d.n >= 0 && d.n <= 100;
       }
+    }
+
+    // Book club: suggestions for the next book, and one vote each
+    match /suggest/{id} {
+      allow read: if on() && (resource.data.uid == me() || joined(resource.data.gid));
+      allow create: if canPost() && joined(request.resource.data.gid) && okSuggest(request.resource.data);
+      allow delete: if on() && (resource.data.uid == me() || group(resource.data.gid).uid == me());
+      function okSuggest(d) {
+        return d.keys().hasOnly(['gid', 'uid', 'user', 'title', 'author', 'cover', 'pages', 'key', 'at']) && d.uid == me() && d.user == profile(me()).username && d.at == request.time && group(d.gid).kind == 'club'
+          && text(d.title, 200) && d.title.size() > 0 && text(d.author, 200) && clean(d.title + ' ' + d.author) && text(d.cover, 500) && d.pages is number && text(d.key, 130);
+      }
+    }
+    match /votes/{id} {
+      allow read: if on() && (resource.data.uid == me() || joined(resource.data.gid));
+      allow create, update: if canPost() && joined(request.resource.data.gid) && request.resource.data.keys().hasOnly(['gid', 'uid', 'sid', 'at']) && request.resource.data.uid == me() && id == request.resource.data.gid + '_' + me() && text(request.resource.data.sid, 40) && request.resource.data.at == request.time;
+      allow delete: if on() && (resource.data.uid == me() || group(resource.data.gid).uid == me());
+    }
+
+    // Content notes come from a fixed list, so there is nothing to type
+    match /cnotes/{id} {
+      allow read: if on();
+      allow create, update: if canPost() && okNotes(request.resource.data);
+      allow delete: if on() && resource.data.uid == me();
+      function okNotes(d) {
+        return d.keys().hasOnly(['key', 'uid', 'tags', 'at']) && d.uid == me() && text(d.key, 130) && id == me() + '_' + d.key && d.at == request.time && d.tags is list && d.tags.size() > 0
+          && d.tags.hasOnly(['Violence', 'Torture', 'Sexual assault', 'Abuse', 'Self-harm', 'Suicide', 'Eating disorder', 'Addiction', 'Cheating', 'Death of a parent', 'Death of a child', 'Pregnancy loss', 'Animal death', 'Kidnapping', 'War', 'Racism', 'Homophobia', 'Explicit sex', 'Medical detail', 'Sad ending']);
+      }
+    }
+
+    // Feedback. Ideas are a public board with votes. Bug reports go only to the person who sent them and Verso's owner.
+    function admin() { return on() && exists(/databases/$(db)/documents/admins/$(me())); }
+    match /admins/{u} {
+      allow get: if on() && u == me();
+    }
+    match /feedback/{id} {
+      allow read: if on() && (resource.data.kind == 'idea' || resource.data.uid == me() || admin());
+      allow create: if canPost() && okFeedback(request.resource.data);
+      allow update: if (admin() && moved(['status', 'answer']) && request.resource.data.status in ['', 'planned', 'done', 'no'] && text(request.resource.data.answer, 500)) || (on() && voteStep());
+      allow delete: if on() && (resource.data.uid == me() || admin());
+      function moved(k) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(k); }
+      function voteStep() {
+        let v = /databases/$(db)/documents/fvotes/$(me() + '_' + id); let was = resource.data.votes; let now = request.resource.data.votes;
+        return resource.data.kind == 'idea' && moved(['votes']) && ((!exists(v) && existsAfter(v) && now == was + 1) || (exists(v) && !existsAfter(v) && now == was - 1 && now >= 0));
+      }
+      function okFeedback(d) {
+        return d.keys().hasOnly(['uid', 'user', 'kind', 'text', 'info', 'status', 'answer', 'votes', 'at']) && d.uid == me() && d.user == profile(me()).username && d.at == request.time && d.kind in ['idea', 'bug']
+          && text(d.text, 1000) && d.text.size() > 0 && clean(d.text) && text(d.info, 300) && (d.kind == 'bug' || d.info == '') && d.status == '' && d.answer == '' && d.votes == 0;
+      }
+    }
+    match /fvotes/{id} {
+      allow read, delete: if on() && resource.data.uid == me();
+      allow create: if canPost() && request.resource.data.keys().hasOnly(['uid', 'fid']) && request.resource.data.uid == me() && id == me() + '_' + request.resource.data.fid
+        && get(/databases/$(db)/documents/feedback/$(request.resource.data.fid)).data.kind == 'idea' && get(/databases/$(db)/documents/feedback/$(request.resource.data.fid)).data.uid != me();
     }
 
     match /follows/{id} {
