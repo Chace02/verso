@@ -20,9 +20,9 @@ Someone close to me tracks their reading across Goodreads, Fable, Kindle and Aud
 ## What it does
 
 - **Find books:** searches Open Library and Apple Books together, handles typos, and scans barcodes with the camera
-- **Track:** status, source, progress, quarter-star ratings, tags, reviews, quotes and rereads
+- **Track:** status, source, pages and percent read, books you didn't finish, quarter-star ratings, tags, reviews, quotes and rereads
 - **Series:** shows how much of a series is read and what comes next
-- **Read:** timer, streak, and a finish estimate based on your own pace
+- **Read:** a daily check-in, timer, streak, pages per day, and a finish estimate based on your own pace
 - **Look ahead:** countdowns for upcoming books and a mood-based picker
 - **Look back:** a yearly goal, a year in review and shareable images
 - **Read with others:** post reviews, follow readers, approve followers on a private account, and find people whose ratings match yours

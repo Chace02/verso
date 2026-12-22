@@ -2,7 +2,7 @@
 
 /* ---------- Saved data ---------- */
 const SAVE = 'verso', DAY = 864e5, WEEK = 7 * DAY, NEVER = 8e15;
-const ST = { reading: 'Reading', finished: 'Finished', owned: 'Owned, not started', want: 'Want to read', stopped: 'Did not finish' };
+const ST = { reading: 'Reading', finished: 'Finished', stopped: 'Did not finish', owned: 'Owned, not started', want: 'Want to read' };
 const SRC = ['Audible', 'Kindle', 'Fable', 'Libby', 'Apple Books', 'Kobo', 'Spotify', 'Everand', 'Paper copy', 'Library copy'];
 const TAGS = ['Fantasy', 'Romantasy', 'Romance', 'Dark romance', 'Contemporary', 'Thriller', 'Horror', 'Holiday', 'Enemies to lovers', 'Slow burn', 'Found family', 'Fated mates', 'Forced proximity', 'Fake dating', 'Grumpy sunshine', 'Morally gray', 'Retelling', 'Novella'];
 const $ = id => document.getElementById(id);
@@ -48,10 +48,11 @@ function tidy(b) {
     progress: num(+b.progress, 0, 100) || 0, started: date(b.started), finished: date(b.finished), reads: (Array.isArray(b.reads) ? b.reads : []).filter(date),
     added: +b.added || Date.now(), touched: +b.touched || Date.now(), snooze: +b.snooze || 0, looked: +b.looked || 0,
     release: date(b.release), moods: (Array.isArray(b.moods) ? b.moods : []).filter(m => typeof m === 'string' && m in MOODS), v: +b.v || 0,
-    shared: b.shared === true, spoiler: b.spoiler === true
+    shared: b.shared === true, spoiler: b.spoiler === true,
+    page: num(+b.page, 0, 20000) || 0, pct: typeof b.pct === 'boolean' ? b.pct : null, hide: b.hide === true // page you're on, counts in percent, kept off the Now page
   };
 }
-const blank = () => ({ name: '', goals: {}, books: {}, series: {}, snooze: 0, backedUp: 0, changes: 0, guide: null, log: [], days: [], session: null, owner: '', cloudAt: 0, dirty: false, gone: {}, outbox: {} });
+const blank = () => ({ name: '', goals: {}, books: {}, series: {}, snooze: 0, backedUp: 0, changes: 0, guide: null, log: [], days: [], session: null, owner: '', cloudAt: 0, dirty: false, gone: {}, outbox: {}, daily: {}, notToday: '' });
 function clean(d) {
   const o = blank();
   o.name = txt(d.name, 30); o.snooze = +d.snooze || 0; o.backedUp = +d.backedUp || 0; o.changes = +d.changes || 0;
@@ -63,6 +64,8 @@ function clean(d) {
   for (const [k, id] of Object.entries(d.outbox || {})) if (/^[a-z0-9-]{1,120}$/.test(k)) o.outbox[k] = txt(id, 40);
   if (Array.isArray(d.log)) o.log = d.log.filter(x => x && date(x.d) && +x.m > 0).map(x => ({ id: txt(x.id, 40), t: +x.t || 0, d: x.d, m: +x.m, p: num(+x.p, 0, 100) || 0, q: num(+x.q, 0, 100) || 0 }));
   if (Array.isArray(d.days)) o.days = [...new Set(d.days.filter(date))];
+  for (const [k, n] of Object.entries(d.daily || {})) if (date(k) && +n > 0) o.daily[k] = Math.round(+n);
+  o.notToday = date(d.notToday);
   if (o.books[d.session?.id] && +d.session.start > 0) o.session = { id: d.session.id, start: +d.session.start };
   for (const [k, s] of Object.entries(d.series || {})) if (Array.isArray(s?.books)) o.series[k] = { at: +s.at || 0, books: s.books.map(b => ({ title: txt(b.title, 200), author: txt(b.author, 200), series: txt(b.series, 120), no: txt(b.no, 6), year: txt(b.year, 6), pages: num(+b.pages, 0, 20000) || 0, cover: /^https:\/\//.test(b.cover) ? b.cover : '' })) };
   return o;
@@ -85,12 +88,13 @@ const rated = b => typeof b.rating === 'number';
 function save(id, patch, note) {
   const old = D.books[id]; if (!old) return;
   const b = { ...old, ...patch, touched: Date.now() };
+  if (patch.pages && b.page && b.status !== 'finished') b.progress = pctOf(b.page, b.pages);
   if (patch.status && patch.status !== old.status) {
-    b.snooze = 0;
-    if (b.status === 'reading') { b.started = b.started && old.status !== 'finished' ? b.started : today(); if (old.status === 'finished') { if (old.finished) b.reads = [...old.reads, old.finished]; b.finished = ''; b.progress = 0; } }
-    if (b.status === 'finished') { b.finished = b.finished || today(); b.progress = 100; }
+    b.snooze = 0; b.hide = false;
+    if (b.status === 'reading') { b.started = b.started && old.status !== 'finished' ? b.started : today(); if (old.status === 'finished') { if (old.finished) b.reads = [...old.reads, old.finished]; b.finished = ''; b.progress = b.page = 0; } }
+    if (b.status === 'finished') { b.finished = b.finished || today(); b.progress = 100; b.page = b.pages; }
   }
-  if ((patch.progress != null && patch.progress !== old.progress) || (patch.status === 'finished' && old.status === 'reading')) markDay();
+  if ((patch.progress != null && patch.progress !== old.progress) || (patch.page != null && patch.page !== curPage(old)) || (patch.status === 'finished' && old.status === 'reading')) markDay();
   if (b.status !== 'reading' && D.session?.id === id) D.session = null;
   const post = ['rating', 'review', 'spice', 'shared', 'spoiler', 'title', 'author', 'cover'].some(k => k in patch);
   if (b.shared || old.shared) if (post) queueReview(id, b, old);
@@ -125,7 +129,7 @@ const opts = (o, v) => Object.entries(o).map(([k, t]) => `<option value="${esc(k
 const srcOpts = v => opts({ '': 'Choose', ...Object.fromEntries([...new Set([...SRC, ...all().map(([, b]) => b.source).filter(Boolean)])].map(s => [s, s])), '+other': 'Somewhere else' }, v || '');
 const by = b => [b.author, b.series && b.series + (b.no ? ' ' + b.no : '')].filter(Boolean).join(', ');
 const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
-const statusBtns = '<button data-a="reading">Reading</button><button data-a="finished">Finished</button><button data-a="owned">Own it</button><button data-a="want">Want it</button>';
+const statusBtns = '<button data-a="reading">Reading</button><button data-a="finished">Finished</button><button data-a="owned">Own it</button><button data-a="want">Want it</button><button data-a="stopped">Did not finish</button>';
 
 // Every time a book was finished, including rereads
 const finishes = y => all().flatMap(([id, b]) => [...b.reads, b.status === 'finished' ? b.finished : ''].filter(d => d.startsWith(String(y))).map(d => ({ id, b, d })));
@@ -160,7 +164,7 @@ async function backfill() {
         if (now) {
           // Only call it settled if every catalog really answered
           const settled = !busy || !!(now.cover || h?.cover);
-          D.books[id] = { ...now, looked: settled ? Date.now() : now.looked, v: settled ? 3 : now.v, moods: h?.moods?.length ? h.moods : now.moods, release: h?.release || now.release, cover: now.cover || h?.cover || '', pages: now.pages || h?.pages || 0, series: now.series || h?.series || '', no: now.no || (now.series ? '' : h?.no) || '', year: now.year || String(h?.year || '') };
+          D.books[id] = { ...now, looked: settled ? Date.now() : now.looked, v: settled ? 3 : now.v, moods: h?.moods?.length ? h.moods : now.moods, release: h?.release || now.release, cover: now.cover || h?.cover || '', pages: now.pages || h?.pages || 0, ...(!now.pages && h?.pages && now.page && now.status !== 'finished' ? { progress: pctOf(now.page, h.pages) } : {}), series: now.series || h?.series || '', no: now.no || (now.series ? '' : h?.no) || '', year: now.year || String(h?.year || '') };
         }
         if (busy) wait = 45000; // told to slow down, so give the catalogs a rest
       } else if (ser) {
@@ -188,22 +192,21 @@ function go(v) {
 }
 $('nav').onclick = e => { const b = e.target.closest('[data-v]'); if (b) { if (b.dataset.v === 'readers' && view === 'readers') P.page = null; go(b.dataset.v); } };
 function draw() {
-  if (document.activeElement?.matches?.('#home input[type=range]') && sliding) return; // never redraw under a moving finger
   ({ home: drawHome, library: drawLibrary, add: drawHits, year: drawYear, readers: () => drawReaders() })[view]();
 }
-let sliding = false;
 
 function drawHome() {
   const h = new Date().getHours(), part = h < 5 ? 'Up late' : h < 12 ? 'Morning' : h < 18 ? 'Afternoon' : 'Evening';
   $('hello').textContent = D.name ? part + ', ' + D.name : 'Verso';
-  const B = all(), now = B.filter(([, b]) => b.status === 'reading').sort((a, b) => b[1].touched - a[1].touched), Y = new Date().getFullYear(), done = finishes(Y).length, goal = D.goals[Y];
+  const B = all(), open = readingNow(), now = open.filter(([, b]) => !b.hide), Y = new Date().getFullYear(), done = finishes(Y).length, goal = D.goals[Y];
   const install = !isPhone || installed || skipInstall ? '' : `<div class="panel empty"><h2>Put Verso on your Home Screen</h2>${ANDROID
     ? (installEvent ? '<p>It opens like any other app and works offline.</p><button class="go" data-do="install">Install Verso</button>' : '<p>Tap the three dots in Chrome, then <b>Add to Home screen</b>. It opens like any other app and works offline.</p>')
     : '<p>Tap the Share button in Safari, then <b>Add to Home Screen</b>. Open it from the new icon and add your books there.</p><p class="soft small">Books added here in Safari stay in Safari. They won’t show up in the app.</p>'}<button class="link" data-do="skip">${ANDROID ? 'Not now' : 'Just look around'}</button></div>`;
-  const reading = now.length ? now.map(([id, b]) => `<article class="now" data-id="${esc(id)}">${coverBtn(id, b)}<div><h2>${esc(b.title)}</h2><p class="soft">${esc(by(b))}</p><p class="pct">${b.progress}%</p><input type="range" min="0" max="100" value="${b.progress}" data-prog aria-label="Progress in ${esc(b.title)}">${forecast(id, b) ? `<p class="soft small" style="margin:-4px 0 10px">${forecast(id, b)}</p>` : ''}<div class="row">${D.session?.id === id ? '<button class="go" data-do="stop">Stop <span class="clock">' + clockText() + '</span></button>' : `<button class="go" data-timer="${esc(id)}">Start timer</button>`}<button data-done>Finished</button></div></div></article>`).join('')
+  const reading = now.length ? now.map(([id, b]) => `<article class="now" data-id="${esc(id)}">${coverBtn(id, b)}<div><h2><button class="tt" data-open="${esc(id)}">${esc(b.title)}</button></h2><p class="soft">${esc(by(b))}</p>${progLine(b)}${forecast(id, b) ? `<p class="soft small">${forecast(id, b)}</p>` : ''}<div class="row"><button class="go" data-log="${esc(id)}">Update progress</button><button class="icon" data-nowmore="${esc(id)}" aria-label="More for ${esc(b.title)}">•••</button>${D.session?.id === id ? '<button data-do="stop">Stop <span class="clock">' + clockText() + '</span></button>' : `<button data-timer="${esc(id)}">Start timer</button>`}<button data-done>Finished</button></div></div></article>`).join('') + '<button class="link" data-do="nowbooks" style="margin-top:14px">Choose books for this page</button>'
+    : open.length ? `<div class="panel empty"><h2>No books on this page</h2><p class="soft">You’re reading ${plural(open.length, 'book')}. Pick what shows up here.</p><button class="go" data-do="nowbooks">Choose books</button></div>`
     : `<div class="panel empty"><h2>${B.length ? 'Nothing open right now' : 'Start with the book you’re reading'}</h2>${B.length ? '' : '<p class="soft">Search for it by title or author, or bring your history over from Goodreads.</p>'}<div class="row"><button class="go" data-do="add">${B.length ? 'Add a book' : 'Find a book'}</button>${B.length ? '' : '<button data-do="guide">Bring in my Goodreads</button>'}</div></div>`;
   const toStart = B.filter(([, b]) => (b.status === 'owned' || b.status === 'want') && !waiting(b)), nexts = seriesList().filter(s => s.next && s.done).slice(0, 3);
-  $('home').innerHTML = install + (broken ? '<div class="nudge"><p>Your saved books couldn’t be read, so Verso is not saving over them. Close the app and open it again.</p></div>' : '') + (install && !B.length ? '' : reading) + (D.guide ? `<div class="nudge"><p>You’re on step ${D.guide.step + 1} of ${GUIDE[D.guide.path].length} of bringing in your Goodreads.</p><div class="row"><button class="go" data-do="guide">Pick up where I left off</button><button class="link" data-do="unguide">Never mind</button></div></div>` : '') + nudges(B)
+  $('home').innerHTML = install + (broken ? '<div class="nudge"><p>Your saved books couldn’t be read, so Verso is not saving over them. Close the app and open it again.</p></div>' : '') + (install && !B.length ? '' : checkIn(now) + reading) + (D.guide ? `<div class="nudge"><p>You’re on step ${D.guide.step + 1} of ${GUIDE[D.guide.path].length} of bringing in your Goodreads.</p><div class="row"><button class="go" data-do="guide">Pick up where I left off</button><button class="link" data-do="unguide">Never mind</button></div></div>` : '') + nudges(B)
     + (B.length ? streakBlock() + comingSoon(B) : '')
     + (B.length ? `<section class="block"><h2>${Y} goal</h2><div class="panel goal">${goal ? `<p><b>${done}</b> of ${plural(goal, 'book')}</p><div class="bar"><i style="width:${Math.min(100, done / goal * 100)}%"></i></div><p class="soft">${pace(done, goal)}</p>` : `<p>${done ? 'You’ve finished ' + plural(done, 'book') + ' this year.' : 'How many books do you want to read this year?'}</p>`}<div><button data-do="goal">${goal ? 'Change goal' : 'Set a goal'}</button></div></div></section>` : '')
     + (nexts.length ? `<section class="block"><h2>Next in your series</h2><div style="display:grid;gap:14px">${nexts.map(nextRow).join('')}</div></section>` : '')
@@ -219,7 +222,7 @@ function pace(done, goal) {
 function nudges(B) {
   const now = Date.now(), L = [], ago = t => Math.floor((now - t) / DAY);
   for (const [id, b] of B) {
-    if (b.status === 'reading' && now - b.touched >= WEEK) L.push(`<div class="nudge" data-id="${esc(id)}"><p>It’s been ${ago(b.touched)} days. Still reading <b>${esc(b.title)}</b>?</p><div class="row"><button class="go" data-n="still">Still reading</button><button data-n="finished">Finished</button><button data-n="stopped">Stopped</button></div></div>`);
+    if (b.status === 'reading' && !b.hide && now - b.touched >= WEEK) L.push(`<div class="nudge" data-id="${esc(id)}"><p>It’s been ${ago(b.touched)} days. Still reading <b>${esc(b.title)}</b>?</p><div class="row"><button class="go" data-n="still">Still reading</button><button data-n="finished">Finished</button><button data-n="stopped">Did not finish</button></div></div>`);
     if (b.status === 'finished' && !rated(b) && now > b.snooze) L.push(`<div class="nudge" data-id="${esc(id)}"><p>You finished <b>${esc(b.title)}</b> but haven’t rated it.</p><div class="row"><button class="go" data-n="rate">Rate it</button><button class="link" data-n="later">Ask me next week</button></div></div>`);
   }
   for (const [id, b] of B) if (b.release && !waiting(b) && ['want', 'owned'].includes(b.status)) L.unshift(`<div class="nudge" data-id="${esc(id)}"><p><b>${esc(b.title)}</b> is out${daysTo(b.release) ? '' : ' today'}.</p><div class="row"><button class="go" data-n="reading">Start it</button><button data-n="own">I have it</button><button class="link" data-n="seen">Not yet</button></div></div>`);
@@ -243,7 +246,7 @@ function drawLibrary() {
   const rows = B.filter(([, b]) => (tab === 'all' || b.status === tab) && (!$('src').value || b.source === $('src').value) && (!q || squash([b.title, b.author, b.series, b.tags.join(' '), b.review].join(' ')).includes(q)))
     .sort(([, a], [, b]) => so === 'rating' ? (b.rating ?? -1) - (a.rating ?? -1) : so === 'title' ? a.title.localeCompare(b.title) : so === 'author' ? a.author.localeCompare(b.author) : b.touched - a.touched);
   const left = filling ? all().filter(needsCover).length : 0;
-  $('list').innerHTML = rows.length ? (left ? `<p class="soft small" style="margin-bottom:14px">Finding covers, ${left} to go. Keep Verso open and they’ll fill in.</p>` : '') + `<div class="grid">${rows.map(([id, b]) => `<div class="cell">${coverBtn(id, b)}<p>${esc(b.title)}</p>${rated(b) ? stars(b) + ' <small>' + b.rating + '</small>' : `<small>${ST[b.status]}</small>`}</div>`).join('')}</div>`
+  $('list').innerHTML = rows.length ? (left ? `<p class="soft small" style="margin-bottom:14px">Finding covers, ${left} to go. Keep Verso open and they’ll fill in.</p>` : '') + `<div class="grid">${rows.map(([id, b]) => `<div class="cell">${coverBtn(id, b)}<p>${esc(b.title)}</p>${rated(b) ? stars(b) + ' <small>' + b.rating + '</small>' : `<small>${b.status === 'reading' && b.progress ? b.progress + '% read' : ST[b.status]}</small>`}${b.status === 'reading' ? `<div class="bar mini"><i style="width:${b.progress}%"></i></div>` : ''}</div>`).join('')}</div>`
     : `<div class="panel empty"><p>${B.length ? 'No books match.' : 'Your library is empty.'}</p>${B.length ? '' : '<button class="go" data-do="add">Find a book</button>'}</div>`;
 }
 $('tabs').onclick = e => { const t = e.target.closest('[data-tab]'); if (t) { tab = t.dataset.tab; draw(); } };
@@ -289,12 +292,16 @@ document.addEventListener('click', e => {
   if (d.path) { D.guide = { path: d.path, step: 0 }; store(); draw(); return guide(); }
   if (d.allread) return readAll(d.allread);
   if (d.timer) return startTimer(d.timer);
+  if (d.log) return logSheet(d.log);
+  if (d.nowmore) return nowMore(d.nowmore);
+  if (d.shownow) { const on = D.books[d.shownow].hide; save(d.shownow, { hide: !on }); t.setAttribute('aria-checked', on); return; }
+  if (d.offnow) { $('sheet').close(); return save(d.offnow, { hide: true }, 'Taken off this page. It’s still in your library.'); }
+  if (d.stopbook) { $('sheet').close(); return stopBook(d.stopbook); }
+  if ('eye' in d) return showPass(t);
   if ('mood' in d) return pickMood(d.mood);
   if (SOCIAL[d.do]) return SOCIAL[d.do]();
-  if (d.do) ({ add: () => { $('sheet').close(); go('add'); }, settings, goal: goalSheet, pick, backup, install: async () => { const e = installEvent; installEvent = null; e?.prompt(); if ((await e?.userChoice)?.outcome === 'accepted') skipInstall = true; draw(); }, scan, snap, stop: stopTimer, shareyear: () => shareSheet('year', year), sharebook: () => { const id = cur; $('dlg').close(); shareSheet('book', id); }, cover: coverSheet, skip: () => { skipInstall = true; draw(); }, close: () => $('sheet').close(), restore: () => choose(restore), import: () => choose(importCSV), guide, unpath: () => { D.guide = null; store(); draw(); guide(); }, unguide: () => { D.guide = null; store(); draw(); }, back: () => step(-1), next: () => step(1), copy: copyLink, seeall: () => { $('sheet').close(); tab = 'all'; go('library'); } })[d.do]();
+  if (d.do) ({ add: () => { $('sheet').close(); go('add'); }, settings, goal: goalSheet, pick, backup, install: async () => { const e = installEvent; installEvent = null; e?.prompt(); if ((await e?.userChoice)?.outcome === 'accepted') skipInstall = true; draw(); }, scan, snap, stop: stopTimer, nowbooks: nowBooks, readyes: readYes, readno: () => { D.notToday = today(); store(); draw(); }, logcur: () => logSheet(cur), dnfcur: () => { flush(); stopBook(cur); }, shareyear: () => shareSheet('year', year), sharebook: () => { const id = cur; $('dlg').close(); shareSheet('book', id); }, cover: coverSheet, skip: () => { skipInstall = true; draw(); }, close: () => $('sheet').close(), restore: () => choose(restore), import: () => choose(importCSV), guide, unpath: () => { D.guide = null; store(); draw(); guide(); }, unguide: () => { D.guide = null; store(); draw(); }, back: () => step(-1), next: () => step(1), copy: copyLink, seeall: () => { $('sheet').close(); tab = 'all'; go('library'); } })[d.do]();
 });
-$('home').addEventListener('input', e => { if ('prog' in e.target.dataset) { sliding = true; e.target.closest('.now').querySelector('.pct').textContent = e.target.value + '%'; } });
-$('home').addEventListener('change', e => { if ('prog' in e.target.dataset) { sliding = false; e.target.blur(); save(e.target.closest('.now').dataset.id, { progress: +e.target.value }); } });
 
 /* ---------- One book ---------- */
 const PEPPER = '<svg viewBox="0 0 24 24"><path d="M8 8c-3 4-3 9 2 12 5-1 9-6 8-13-3-2-7-2-10 1z"/><path d="M14 6c0-2 1-3 3-3"/></svg>';
@@ -302,12 +309,15 @@ let opened = null; // how the book looked when its page was opened
 function keepQuote() { const q = $('qn').value.trim(); $('qn').value = ''; if (q && D.books[cur]) save(cur, { quotes: [...D.books[cur].quotes, q] }); }
 function openBook(id) { if (!D.books[id]) return; if (cur && cur !== id) { flush(); keepQuote(); } if (cur !== id) opened = D.books[id]; cur = id; fill(); if (!$('dlg').open) $('dlg').showModal(); $('dlg').scrollTop = 0; $('dx').focus({ preventScroll: true }); }
 function rateUI(v) { $('rs').style.setProperty('--p', (v || 0) * 20 + '%'); $('rr').value = v || 0; $('rr').setAttribute('aria-valuetext', v == null ? 'Not rated' : v + ' stars'); $('rn').textContent = v == null ? 'Rate it' : v; $('rc').hidden = v == null; }
+// A plain search link. Amazon limits showing its prices, so none appear here.
+const amazon = b => 'https://www.amazon.com/s?k=' + encodeURIComponent((b.title + ' ' + b.author).trim()) + '&i=stripbooks';
 function fill() {
   const b = D.books[cur]; if (!b) return;
   $('dc').innerHTML = coverPic(b); $('dt').textContent = b.title; $('da').textContent = [by(b), b.pages ? b.pages + ' pages' : ''].filter(Boolean).join(', ');
   rateUI(b.rating); if (document.activeElement !== $('rv')) $('rv').value = b.review;
   $('ds').innerHTML = opts(ST, b.status); $('dw').innerHTML = srcOpts(b.source); $('ol').hidden = true;
-  $('pl').hidden = b.status !== 'reading'; $('pg').value = b.progress; $('pn').textContent = b.progress + '%';
+  $('pl').innerHTML = b.status === 'reading' ? progLine(b) + '<div class="row"><button class="go" data-do="logcur">Update progress</button><button data-do="dnfcur">Did not finish</button></div>' : b.status === 'stopped' && b.progress ? '<h3>Where you stopped</h3>' + progLine(b) : ''; $('pl').hidden = !$('pl').innerHTML;
+  $('buy').innerHTML = b.status === 'want' ? `<a class="btn" href="${esc(amazon(b))}" target="_blank" rel="noopener noreferrer">Find it on Amazon</a>` : ''; $('buy').hidden = b.status !== 'want';
   $('dnl').hidden = b.status !== 'stopped'; $('dn').value = b.dnf;
   $('sp').innerHTML = [1, 2, 3, 4, 5].map(i => `<button data-sp="${i}" class="${b.spice >= i && b.spice ? 'on' : ''}" aria-label="Spice ${i}" aria-pressed="false">${PEPPER}</button>`).join('') + `<span class="soft">${b.spice == null ? '' : b.spice + ' of 5'}</span>`;
   $('sp').querySelectorAll('button').forEach(x => x.removeAttribute('aria-pressed'));
@@ -327,7 +337,6 @@ addEventListener('pagehide', flush); document.addEventListener('visibilitychange
 $('ds').onchange = e => { flush(); save(cur, { status: e.target.value }); fill(); };
 $('dw').onchange = e => { if (e.target.value === '+other') { $('ol').hidden = false; $('ow').value = ''; $('ow').focus(); } else { $('ol').hidden = true; save(cur, { source: e.target.value }); } };
 $('ow').onchange = e => { const v = e.target.value.trim(); if (v) { save(cur, { source: v }); fill(); } };
-$('pg').oninput = e => $('pn').textContent = e.target.value + '%'; $('pg').onchange = e => save(cur, { progress: +e.target.value });
 $('dn').onchange = e => save(cur, { dnf: e.target.value.trim() });
 $('sp').onclick = e => { const i = +e.target.closest('[data-sp]')?.dataset.sp; if (i) { const s = D.books[cur].spice; save(cur, { spice: s === i ? (i === 1 ? 0 : null) : i }); fill(); } }; // tap 1 twice for "none"
 $('tg').onclick = e => { const t = e.target.closest('[data-t]')?.dataset.t; if (t) { const g = D.books[cur].tags; save(cur, { tags: g.includes(t) ? g.filter(x => x !== t) : [...g, t] }); fill(); } };
@@ -363,7 +372,7 @@ $('ff').onsubmit = async e => {
 function drawHits() {
   $('hits').innerHTML = hits.map((h, i) => { const s = same(h); return `<div class="hit" data-i="${i}">${s ? coverBtn(s[0], s[1]) : coverPic(h)}<div><b>${esc(h.title)}</b><br><span class="soft">${esc([by(h), h.release ? '' : h.year].filter(Boolean).join(', '))}</span>${h.release ? `<br><span class="small">Out ${pretty(h.release, 1)}, ${plural(daysTo(h.release), 'day')} to go</span>` : ''}<div class="row">${s ? `<span>${ST[s[1].status]}</span><select data-src aria-label="Where you have it">${srcOpts(s[1].source)}</select><button data-open="${esc(s[0])}">Open</button>` : statusBtns}</div></div></div>`; }).join('');
 }
-$('hits').onclick = e => { const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return; const h = hits[e.target.closest('.hit').dataset.i], id = add(h, a); toast('Added ' + h.title + '.', a === 'finished' ? 'Rate it' : 'Open', () => openBook(id)); };
+$('hits').onclick = e => { const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return; const h = hits[e.target.closest('.hit').dataset.i], id = add(h, a); toast('Added ' + h.title + '.', ['finished', 'stopped'].includes(a) ? 'Rate it' : 'Open', () => openBook(id)); };
 $('hits').onchange = e => { const id = same(hits[e.target.closest('.hit').dataset.i])[0]; if (e.target.value === '+other') { openBook(id); $('dw').value = '+other'; $('ol').hidden = false; $('ow').focus(); } else save(id, { source: e.target.value }); };
 $('hand').onclick = () => {
   sheet(`<h2>Type in a book</h2><form id="mf" class="in2"><label>Title<input id="m1" required maxlength="200" autocomplete="off"></label><label>Author<input id="m2" maxlength="200" autocomplete="off"></label><label>Status<select id="m3">${opts(ST, 'reading')}</select></label><div class="row"><button class="go">Add book</button><button type="button" data-do="close">Cancel</button></div></form>`);
@@ -425,6 +434,7 @@ function mergeIn(n) {
     if (!o || o.touched < b.touched || (o.touched === b.touched && !o.cover && b.cover)) { D.books[id] = b; delete D.gone[id]; k++; }
   }
   const seen = new Set(D.log.map(x => x.t)); D.log.push(...n.log.filter(x => !seen.has(x.t))); D.days = [...new Set([...D.days, ...n.days])];
+  for (const [k, v] of Object.entries(n.daily)) D.daily[k] = Math.max(D.daily[k] || 0, v);
   D.name = D.name || n.name; D.goals = { ...n.goals, ...D.goals }; D.series = { ...n.series, ...D.series };
   return k;
 }

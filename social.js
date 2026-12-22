@@ -4,7 +4,7 @@
 const FIREBASE = { apiKey: 'AIzaSyD1tGXCtAuqG_N9H7n_fgVY2JLQtKwzw0w', authDomain: 'verso-reading.firebaseapp.com', projectId: 'verso-reading', appId: '1:30245249010:web:ab30fdf10f6314caa4d56b' };
 const CONTACT = 'hidden@example.com', LOCAL = location.hostname === '127.0.0.1';
 let F = null, auth, db, user = null, me = null, booting = null, authReady = null;
-const P = { tab: 'feed', page: null, follows: null, requests: [], followers: [], blocks: null, feed: null, recent: null, match: null, msg: '', mode: 'up' };
+const P = { tab: 'feed', page: null, follows: null, requests: [], followers: [], blocks: null, feed: null, recent: null, match: null, same: null, fresh: 0, msg: '', mode: 'up' };
 
 const ref = (...p) => F.doc(db, ...p), col = (...p) => F.collection(db, ...p);
 const rows = async q => (await F.getDocs(q)).docs.map(d => ({ id: d.id, ...d.data() }));
@@ -19,7 +19,7 @@ function cloud() {
   })().catch(e => { booting = null; throw e; });
 }
 async function signedIn(u) {
-  user = u; me = null; Object.assign(P, { page: null, follows: null, requests: [], followers: [], blocks: null, feed: null, recent: null, match: null });
+  user = u; me = null; Object.assign(P, { page: null, follows: null, requests: [], followers: [], blocks: null, feed: null, recent: null, match: null, same: null, found: null, q: '' });
   try { u ? localStorage.setItem('verso-in', '1') : localStorage.removeItem('verso-in'); } catch (e) { }
   if (!u) return;
   const d = await F.getDoc(ref('users', u.uid)); me = d.exists() ? d.data() : null;
@@ -57,7 +57,7 @@ async function syncNow() {
       D.cloudAt = m.at; if (JSON.stringify(D.books) !== had) D.dirty = true;
     }
     if (D.dirty || !m) {
-      D.dirty = false; const { books, goals, log, days, name, gone } = D, z = await squeeze(JSON.stringify({ books, goals, log, days, name, gone }), CompressionStream), n = Math.ceil(z.length / 9e5);
+      D.dirty = false; const { books, goals, log, days, name, gone, daily } = D, z = await squeeze(JSON.stringify({ books, goals, log, days, name, gone, daily }), CompressionStream), n = Math.ceil(z.length / 9e5);
       if (n > 8) throw Error('too big');
       const at = Date.now(), b = F.writeBatch(db); b.set(ref('libs', uid), { at, n });
       for (let i = 0; i < n; i++) b.set(ref('libs', uid, 'parts', String(i)), { b: F.Bytes.fromUint8Array(z.slice(i * 9e5, (i + 1) * 9e5)) });
@@ -102,11 +102,16 @@ function shareBox(b) {
 /* ---------- Readers tab ---------- */
 const when = t => { const ms = t?.toMillis?.() || Date.now(), d = Math.floor((Date.now() - ms) / DAY); return d < 1 ? 'today' : d < 7 ? plural(d, 'day') + ' ago' : new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); };
 const face = u => `<span class="face" style="background:${tint(u)}" aria-hidden="true">${esc(u[0].toUpperCase())}</span>`;
+// Follow, Request, Following or Requested, whichever fits
+const followBtn = (uid, priv, word) => { const f = P.follows.get(uid); return uid === user.uid || P.blocks.has(uid) ? '' : f ? `<button data-unfollow>${f.ok ? 'Following' : 'Requested'}</button>` : `<button class="go" data-follow>${word || (priv ? 'Request' : 'Follow')}</button>`; };
+const EYE = '<svg viewBox="0 0 24 24"><path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="3"/><path class="off" d="M4 20L20 4"/></svg>';
+const passField = (id, label, auto, min = 1) => `<div class="lab"><label for="${id}">${label}</label><span class="pw"><input id="${id}" type="password" autocomplete="${auto}" minlength="${min}" autocapitalize="none" spellcheck="false" required><button type="button" data-eye aria-label="Show password">${EYE}</button></span></div>`;
+function showPass(t) { const i = t.previousElementSibling, on = i.type === 'password'; i.type = on ? 'text' : 'password'; t.setAttribute('aria-label', on ? 'Hide password' : 'Show password'); }
 const okReview = r => r && typeof r.title === 'string' && !P.blocks?.has(r.uid);
 function reviewCard(r, showBook = true) {
   const mine = r.uid === user.uid, b = { title: r.title, author: r.author, cover: goodCover(r.cover), rating: r.rating };
-  return `<article class="rev" data-uid="${esc(r.uid)}" data-user="${esc(r.user)}" data-rid="${esc(r.id)}"><div class="who"><button class="link" data-person>${face(r.user)}@${esc(r.user)}</button><span class="soft small">${when(r.at)}</span>${mine ? '' : '<button class="icon" data-more aria-label="Report or block">•••</button>'}</div>
-  <div class="${showBook ? 'rb' : ''}">${showBook ? `<button class="cover" data-bookpage style="background:${tint(b.title)}" aria-label="Reviews of ${esc(b.title)}">${art(b)}</button>` : ''}<div>${showBook ? `<b class="ti">${esc(r.title)}</b><br><span class="soft small">${esc(r.author)}</span><br>` : ''}${rated(b) ? stars(b) + ` <small>${b.rating}</small>` : ''}${r.spice ? ` <small class="soft">Spice ${+r.spice} of 5</small>` : ''}
+  return `<article class="rev" data-uid="${esc(r.uid)}" data-user="${esc(r.user)}" data-rid="${esc(r.id)}"><div class="who"><button class="link" data-person>${face(r.user)}@${esc(r.user)}</button><span class="soft small">${when(r.at)}</span>${mine || P.follows.has(r.uid) || P.page?.uid ? '' : '<button class="fol" data-follow>Follow</button>'}${mine ? '' : '<button class="icon" data-more aria-label="Report or block">•••</button>'}</div>
+  <div class="${showBook ? 'rb' : ''}">${showBook ? `<button class="cover" data-bookpage style="background:${tint(b.title)}" aria-label="Reviews of ${esc(b.title)}">${art(b)}</button>` : ''}<div>${showBook ? `<b class="ti">${esc(r.title)}</b><br><span class="soft small">${esc(r.author)}</span><br>` : ''}${rated(b) ? stars(b) + ` <small>${b.rating}</small>` : ''}${showBook && !mine && rated(same(b)?.[1] || {}) ? ` <small class="soft">You gave it ${same(b)[1].rating}</small>` : ''}${r.spice ? ` <small class="soft">Spice ${+r.spice} of 5</small>` : ''}
   ${r.text ? r.spoiler && !mine ? `<p class="rt" hidden>${esc(r.text)}</p><button data-reveal>Show spoiler</button>` : `<p class="rt">${esc(r.text)}</p>` : ''}${showBook && !mine && !same(b) ? '<div><button data-wantit>Want it</button></div>' : ''}</div></div></article>`;
 }
 const cards = (L, none, book) => L ? L.filter(okReview).length ? L.filter(okReview).map(r => reviewCard(r, book)).join('') : `<p class="soft">${none}</p>` : '<p class="soft">Loading…</p>';
@@ -127,15 +132,17 @@ function drawReaders() {
     el.innerHTML = top + (P.requests.length ? `<section class="block"><h2>Follow requests</h2>${P.requests.map(r => personRow(r.from, r.fromUser, `<button class="go" data-ok="${esc(r.id)}">Approve</button><button data-no="${esc(r.id)}">Decline</button>`)).join('')}</section>` : '') + `<section class="block">${P.follows.size ? cards(P.feed, 'Nothing from the people you follow yet.') : '<div class="panel empty"><h2>Follow a few readers</h2><p class="soft">Their reviews show up here.</p><button class="go" data-rt="discover">Find readers</button></div>'}</section>`;
   } else if (P.tab === 'discover') {
     if (!P.recent) loadRecent(); if (!P.match) loadMatches();
-    el.innerHTML = top + `<form id="psf" class="row"><input id="ps1" type="search" placeholder="Username" aria-label="Find a reader by username" autocapitalize="none" autocomplete="off" maxlength="21" value="${esc(P.q || '')}"><button class="go">Find</button></form>${P.found ? P.found.length ? P.found.map(u => personRow(u.id, u.username, u.private ? '<span class="soft small">Private</span>' : '')).join('') : '<p class="soft" style="margin-top:12px">No one with that username.</p>' : ''}
-    <section class="block"><h2>Readers like you</h2>${!P.match ? '<p class="soft">Comparing ratings…</p>' : P.match.length ? P.match.map(m => personRow(m.uid, m.user, `<span class="soft small">${m.pct}% match on ${plural(m.n, 'book')}</span>`)).join('') : '<p class="soft">Rate more books, and people who rated the same ones will show up here as they join.</p>'}</section>
-    <section class="block"><h2>Latest reviews</h2>${cards(P.recent, 'No public reviews yet. Yours could be the first.')}</section>`;
+    const twins = P.same?.filter(r => okReview(r) && !P.follows.has(r.uid)).slice(0, 12), shown = new Set(twins?.map(r => r.id));
+    el.innerHTML = top + `<form id="psf" class="row"><input id="ps1" type="search" placeholder="Username" aria-label="Find a reader by username" autocapitalize="none" autocomplete="off" maxlength="21" value="${esc(P.q || '')}"><button class="go">Find</button></form>${P.found ? P.found.length ? P.found.map(u => personRow(u.id, u.username, followBtn(u.id, u.private))).join('') : '<p class="soft" style="margin-top:12px">No one with that username.</p>' : ''}
+    <section class="block"><h2>Readers like you</h2>${!P.match ? '<p class="soft">Comparing ratings…</p>' : P.match.length ? P.match.map(m => personRow(m.uid, m.user, `<span class="soft small">${m.pct}% match on ${plural(m.n, 'book')}</span>${followBtn(m.uid)}`)).join('') : '<p class="soft">Rate more books, and people who rated the same ones will show up here as they join.</p>'}</section>
+    <section class="block"><h2>On books you’ve reviewed</h2><p class="soft small">From readers you don’t follow yet.</p>${cards(twins, 'Nothing yet. When someone new reviews a book you’ve rated or reviewed, it shows up here.')}</section>
+    <section class="block"><h2>Latest reviews</h2>${cards(P.recent?.filter(r => !shown.has(r.id)), 'No public reviews yet. Yours could be the first.')}</section>`;
   } else {
     el.innerHTML = top + `<div class="prof">${face(me.username)}<div><h2>@${esc(me.username)}</h2><p class="soft">${me.private ? 'Private account' : 'Public account'}</p></div></div><form id="bf" class="in2"><label class="lab">About you<textarea id="bio" rows="2" maxlength="200" placeholder="What you like to read">${esc(me.bio)}</textarea></label><div><button>Save</button></div></form>
     <div class="panel in2" style="padding:16px;margin-top:20px"><div class="sw"><span><b>Private account</b><br><span class="soft small">People ask to follow you, and only the ones you approve see your reviews.</span></span><button role="switch" aria-checked="${me.private}" aria-label="Private account" data-do="toggleprivate"></button></div></div>
     <section class="block"><h2>Library backup</h2><p class="soft">${P.syncError ? esc(P.syncError) : D.cloudAt ? 'Last backed up ' + new Date(D.cloudAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + '.' : 'Backing up…'} Sign in on a new phone and your books come with you. Other readers never see your library.</p><div style="margin-top:10px"><button data-do="syncnow">Back up now</button></div></section>
     <section class="block"><h2>Following</h2>${P.follows.size ? [...P.follows.values()].map(f => personRow(f.to, f.toUser, f.ok ? '' : '<span class="soft small">Requested</span>')).join('') : '<p class="soft">No one yet.</p>'}</section>
-    <section class="block"><h2>Followers</h2>${P.followers.length ? P.followers.map(f => personRow(f.from, f.fromUser, `<button data-no="${esc(f.id)}">Remove</button>`)).join('') : '<p class="soft">No one yet.</p>'}</section>
+    <section class="block"><h2>Followers</h2>${P.followers.length ? P.followers.map(f => personRow(f.from, f.fromUser, (P.follows.has(f.from) ? '' : followBtn(f.from, false, 'Follow back')) + `<button data-no="${esc(f.id)}">Remove</button>`)).join('') : '<p class="soft">No one yet.</p>'}</section>
     ${P.blocks.size ? `<section class="block"><h2>Blocked</h2>${[...P.blocks].map(([u, n]) => `<div class="person"><span>@${esc(n)}</span><button data-unblock="${esc(u)}">Unblock</button></div>`).join('')}</section>` : ''}
     <section class="block"><h2>Account</h2><p class="soft">Signed in as ${esc(user.email)}</p><div class="row" style="margin-top:10px"><button data-do="signout">Sign out</button><button data-do="deleteaccount">Delete account</button></div><p class="small" style="margin-top:14px"><a href="privacy.html" target="_blank" rel="noopener" style="color:inherit">Privacy and community rules</a></p></section>`;
   }
@@ -143,15 +150,18 @@ function drawReaders() {
 function signForm(el) {
   const up = P.mode === 'up';
   el.innerHTML = `<div class="panel empty" style="width:100%;justify-items:stretch"><h2>${up ? 'Read with other people' : 'Welcome back'}</h2><p class="soft">${up ? 'Post reviews, follow readers with your taste, and keep your library backed up. It’s free, and you can keep using Verso without it.' : 'Sign in to get your library and reviews.'}</p>
-  <form id="af" class="in2"><label class="lab">Email<input id="ae" type="email" autocomplete="${up ? 'email' : 'username'}" required></label><label class="lab">Password<input id="ap" type="password" autocomplete="${up ? 'new-password' : 'current-password'}" minlength="${up ? 8 : 1}" required></label>
+  <form id="af" class="in2"><label class="lab">Email<input id="ae" type="email" autocomplete="${up ? 'email' : 'username'}" required></label>${passField('ap', up ? 'Password, at least 8 characters' : 'Password', up ? 'new-password' : 'current-password', up ? 8 : 1)}${up ? passField('ap2', 'Confirm password', 'new-password') : ''}
   ${up ? '<label class="chk"><input id="ag" type="checkbox" required><span>I’m 18 or older, and I agree to the <a href="privacy.html" target="_blank" rel="noopener" style="color:inherit">privacy and community rules</a>.</span></label>' : ''}
-  <p id="am" role="alert"></p><button class="go big">${up ? 'Create account' : 'Sign in'}</button></form><div class="row"><button class="link" data-do="${up ? 'signinmode' : 'signupmode'}">${up ? 'I already have an account' : 'Create an account'}</button>${up ? '' : '<button class="link" data-do="forgot">Forgot password</button>'}</div></div>`;
+  <p id="am" role="alert"></p><button class="go big">${up ? 'Create account' : 'Sign in'}</button></form><div class="row"><button class="link" data-do="${up ? 'signinmode' : 'signupmode'}">${up ? 'I already have an account' : 'Create an account'}</button><button class="link" data-do="forgot">Forgot password?</button></div></div>`;
   $('af').onsubmit = async e => {
-    e.preventDefault(); const b = e.submitter || $('af').querySelector('.go'); b.disabled = true; $('am').textContent = '';
+    e.preventDefault(); const b = $('af').querySelector('.go'); note('');
+    if (up && $('ap').value !== $('ap2').value) { note('Those passwords don’t match. Tap the eye to check them.'); return $('ap2').focus(); }
+    b.disabled = true;
     try { if (up) { const c = await F.createUserWithEmailAndPassword(auth, $('ae').value.trim(), $('ap').value); await F.sendEmailVerification(c.user).catch(() => {}); } else await F.signInWithEmailAndPassword(auth, $('ae').value.trim(), $('ap').value); }
-    catch (x) { if ($('am')) $('am').textContent = say(x); b.disabled = false; }
+    catch (x) { note(say(x)); b.disabled = false; }
   };
 }
+const note = (t, ok) => { const m = $('am'); if (m) { m.className = ok ? 'ok' : ''; m.textContent = t; } };
 function nameForm(el) {
   el.innerHTML = `<div class="panel empty" style="width:100%;justify-items:stretch"><h2>Pick a username</h2><p class="soft">This is what other readers see. It can’t be changed later, so leave out your full name if you’d like to stay anonymous.</p><form id="uf" class="in2"><label class="lab">Username<input id="un" maxlength="20" autocapitalize="none" autocomplete="off" spellcheck="false" required placeholder="letters, numbers and _"></label>
   <div class="sw"><span><b>Private account</b><br><span class="soft small">Approve who follows you. You can change this anytime.</span></span><button type="button" id="upv" role="switch" aria-checked="false" aria-label="Private account"></button></div><p id="um" role="alert"></p><button class="go big">Continue</button></form><button class="link" data-do="signout">Use a different email</button></div>`;
@@ -186,9 +196,10 @@ const loadFeed = () => once('feed', async () => {
 const loadRecent = () => once('recent', () => rows(F.query(col('reviews'), F.where('priv', '==', false), F.orderBy('at', 'desc'), F.limit(20))));
 // People who rated the same books, scored by how close the ratings are
 const loadMatches = () => once('match', async () => {
-  const mine = new Map(all().filter(([, b]) => rated(b)).sort((a, b) => b[1].touched - a[1].touched).map(([, b]) => [slug(b), b.rating])), keys = [...mine.keys()].slice(0, 30); if (!keys.length) return [];
-  const L = await rows(F.query(col('reviews'), F.where('key', 'in', keys), F.where('priv', '==', false), F.limit(120))), g = {};
-  for (const r of L) if (r.uid !== user.uid && !P.blocks.has(r.uid) && typeof r.rating === 'number') (g[r.uid] ||= { uid: r.uid, user: r.user, d: [] }).d.push(Math.abs(r.rating - mine.get(r.key)));
+  const mine = new Map(all().filter(([, b]) => rated(b) || b.review).sort((a, b) => b[1].touched - a[1].touched).map(([, b]) => [slug(b), b.rating])), keys = [...mine.keys()].slice(0, 60); P.same = []; if (!keys.length) return [];
+  const ask30 = K => K.length ? rows(F.query(col('reviews'), F.where('key', 'in', K), F.where('priv', '==', false), F.orderBy('at', 'desc'), F.limit(80))) : [];
+  const L = (await Promise.all([ask30(keys.slice(0, 30)), ask30(keys.slice(30))])).flat(), g = {}; P.same = L.filter(r => r.uid !== user.uid).sort(byTime);
+  for (const r of L) if (r.uid !== user.uid && !P.blocks.has(r.uid) && typeof r.rating === 'number' && typeof mine.get(r.key) === 'number') (g[r.uid] ||= { uid: r.uid, user: r.user, d: [] }).d.push(Math.abs(r.rating - mine.get(r.key)));
   return Object.values(g).map(x => ({ ...x, n: x.d.length, pct: closeness(x.d) })).sort((a, b) => b.pct * Math.min(1, b.n / 4 + .4) - a.pct * Math.min(1, a.n / 4 + .4)).slice(0, 10);
 });
 const closeness = d => Math.round(100 * Math.max(0, 1 - d.reduce((a, x) => a + x, 0) / d.length / 2.5));
@@ -205,7 +216,7 @@ function personPage() {
   const p = P.page, i = p.info, f = P.follows.get(p.uid), self = p.uid === user.uid, d = (p.list || []).filter(r => typeof r.rating === 'number').map(r => [r.rating, same(r)?.[1].rating]).filter(x => typeof x[1] === 'number').map(x => Math.abs(x[0] - x[1]));
   const head = `<button class="link" data-do="readback">Back</button>`; if (p.gone) return head + '<p class="soft" style="margin-top:16px">This account was deleted.</p>';
   return head + `<div class="prof" data-uid="${esc(p.uid)}" data-user="${esc(p.name)}">${face(p.name)}<div><h2>@${esc(p.name)}</h2><p class="soft">${i ? (i.private ? 'Private account' : 'Public account') + (d.length && !self ? `, ${closeness(d)}% match with you` : '') : ''}</p></div>${self ? '' : '<button class="icon" data-more aria-label="Report or block">•••</button>'}</div>${i?.bio ? `<p>${esc(i.bio)}</p>` : ''}
-  ${self || !i ? '' : `<div style="margin-top:14px">${P.blocks.has(p.uid) ? '<p class="soft">You blocked this reader.</p>' : f ? `<button data-unfollow>${f.ok ? 'Following' : 'Requested'}</button>` : `<button class="go" data-follow>${i.private ? 'Ask to follow' : 'Follow'}</button>`}</div>`}
+  ${self || !i ? '' : `<div style="margin-top:14px">${P.blocks.has(p.uid) ? '<p class="soft">You blocked this reader.</p>' : f ? `<button data-unfollow>${f.ok ? 'Following' : 'Requested'}</button>` : `<button class="go" data-follow>${i.private ? 'Request' : 'Follow'}</button>`}</div>`}
   <section class="block"><h2>Reviews</h2>${p.list && !p.can ? '<p class="soft">Only approved followers can see these.</p>' : cards(p.list, 'Nothing shared yet.')}</section>`;
 }
 async function openBookPage(b) {
@@ -220,12 +231,16 @@ function bookPage() {
 
 /* ---------- Following, blocking, reporting ---------- */
 async function act(fn, done) { try { await fn(); if (done) toast(done); } catch (e) { toast(say(e)); } draw(); }
-const follow = (uid, name) => act(async () => {
+const follow = (uid, name) => act(async () => { // the message depends on whether the account is private
+
   if (!verified()) throw { code: 'permission-denied' };
   const t = (await F.getDoc(ref('users', uid))).data(), f = { from: user.uid, to: uid, fromUser: me.username, toUser: name, priv: t.private, ok: !t.private };
-  await F.setDoc(ref('follows', user.uid + '_' + uid), f); P.follows.set(uid, f); P.feed = null;
-}, 'Done.');
-const unfollow = uid => act(async () => { await F.deleteDoc(ref('follows', user.uid + '_' + uid)); P.follows.delete(uid); P.feed = null; if (P.page?.info?.private) { P.page.can = false; P.page.list = []; } });
+  await F.setDoc(ref('follows', user.uid + '_' + uid), f); P.follows.set(uid, f); P.feed = null; toast(f.ok ? 'Following @' + name + '.' : 'Request sent to @' + name + '.');
+});
+const unfollow = async uid => {
+  const f = P.follows.get(uid); if (f?.ok && f.priv && !await ask('Unfollow @' + f.toUser + '?', 'Their account is private, so you’d have to ask again to see their reviews.', 'Unfollow')) return;
+  return act(async () => { await F.deleteDoc(ref('follows', user.uid + '_' + uid)); P.follows.delete(uid); P.feed = null; if (P.page?.info?.private) { P.page.can = false; P.page.list = []; } }, f ? f.ok ? 'Unfollowed @' + f.toUser + '.' : 'Request canceled.' : '');
+};
 const block = (uid, name) => act(async () => {
   await F.setDoc(ref('users', user.uid, 'blocks', uid), { user: name }); P.blocks.set(uid, name); P.match = null;
   if (P.follows.has(uid)) { await F.deleteDoc(ref('follows', user.uid + '_' + uid)); P.follows.delete(uid); }
@@ -247,7 +262,7 @@ async function setPrivate(v) {
   }, v ? 'Your account is private.' : 'Your account is public.');
 }
 function deleteAccount() {
-  sheet(`<form id="dq" class="step" style="min-height:0"><h2>Delete your account?</h2><p>This removes your reviews, follows, username and online backup for good. The books on this phone stay here.</p><label class="lab">Your password<input id="dp" type="password" autocomplete="current-password" required></label><p id="dm" role="alert"></p><div class="row"><button class="go">Delete account</button><button type="button" data-do="close">Cancel</button></div></form>`);
+  sheet(`<form id="dq" class="step" style="min-height:0"><h2>Delete your account?</h2><p>This removes your reviews, follows, username and online backup for good. The books on this phone stay here.</p>${passField('dp', 'Your password', 'current-password')}<p id="dm" role="alert"></p><div class="row"><button class="go">Delete account</button><button type="button" data-do="close">Cancel</button></div></form>`);
   $('dq').onsubmit = async e => {
     e.preventDefault(); const u = user, uid = u.uid, go1 = $('dq').querySelector('.go'); go1.disabled = true;
     try {
@@ -262,7 +277,15 @@ function deleteAccount() {
 const SOCIAL = {
   readers: () => { $('dlg').close(); $('sheet').close(); if (authReady === false) authReady = null; go('readers'); },
   signinmode: () => { P.mode = 'in'; $('readers').innerHTML = ''; draw(); }, signupmode: () => { P.mode = 'up'; $('readers').innerHTML = ''; draw(); },
-  forgot: async () => { const m = $('ae').value.trim(); if (!m) return $('am').textContent = 'Type your email first, then tap Forgot password.'; await F.sendPasswordResetEmail(auth, m).catch(() => {}); $('am').textContent = 'If that email has an account, a reset link is on its way.'; },
+  forgot: () => {
+    sheet(`<form id="fp" class="step" style="min-height:0"><h2>Reset your password</h2><p>We’ll email you a link to choose a new one.</p><label class="lab">Email<input id="fe" type="email" autocomplete="email" required value="${esc($('ae')?.value.trim() || '')}"></label><p id="fm" role="alert"></p><div class="row"><button class="go">Send the link</button><button type="button" data-do="close">Cancel</button></div></form>`);
+    $('fp').onsubmit = async e => {
+      e.preventDefault(); const m = $('fe').value.trim(), b = $('fp').querySelector('.go'); b.disabled = true;
+      try { await F.sendPasswordResetEmail(auth, m); } catch (x) { if (x.code !== 'auth/user-not-found') { if ($('fm')) $('fm').textContent = say(x); b.disabled = false; return; } }
+      sheet(`<div class="step" style="min-height:0"><h2>Check your email</h2><p>If ${esc(m)} has an account, a link is on its way. Look in spam too. Once you’ve picked a new password, come back here and sign in.</p><div class="row"><button class="go" id="fb">Back to sign in</button></div></div>`);
+      $('fb').onclick = () => { $('sheet').close(); SOCIAL.signinmode(); $('ae').value = m; };
+    };
+  },
   signout: async () => { if (D.dirty) await syncNow(); await F.signOut(auth); $('readers').innerHTML = ''; toast('Signed out. Your books are still on this phone.'); },
   sendmail: () => act(() => F.sendEmailVerification(user), 'Sent. Check your spam folder too.'),
   checkmail: () => act(async () => { await user.reload(); if (!user.emailVerified) return toast('Not confirmed yet. Tap the link in the email first.'); await user.getIdToken(true); toast('Confirmed. You can post and follow now.'); syncNow(); }),
@@ -272,8 +295,8 @@ const SOCIAL = {
   togglespoiler: () => { save(cur, { spoiler: !D.books[cur].spoiler }); fill(); }
 };
 $('v-readers').addEventListener('click', e => {
-  const t = e.target.closest('button'); if (!t) return; const d = t.dataset, c = t.closest('[data-uid]'), uid = c?.dataset.uid, name = c?.dataset.user, find = () => [...(P.feed || []), ...(P.recent || []), ...(P.page?.list || [])].find(r => r.id === c.dataset.rid);
-  if (d.rt) { P.tab = d.rt; P.page = null; if (d.rt === 'feed' && t.closest('#rtabs')) { P.feed = null; P.follows = null; } draw(); scrollTo(0, 0); }
+  const t = e.target.closest('button'); if (!t) return; const d = t.dataset, c = t.closest('[data-uid]'), uid = c?.dataset.uid, name = c?.dataset.user, find = () => [...(P.feed || []), ...(P.recent || []), ...(P.same || []), ...(P.page?.list || [])].find(r => r.id === c.dataset.rid);
+  if (d.rt) { P.tab = d.rt; P.page = null; if (d.rt === 'feed' && t.closest('#rtabs')) { P.feed = null; P.follows = null; } if (d.rt === 'discover' && Date.now() - P.fresh > 12e4) { P.recent = P.match = P.same = null; P.fresh = Date.now(); } draw(); scrollTo(0, 0); }
   if ('person' in d) openPerson(uid, name); if ('follow' in d) follow(uid || P.page.uid, name || P.page.name); if ('unfollow' in d) unfollow(uid || P.page.uid);
   if ('more' in d) moreSheet(uid, name, c.dataset.rid, find()?.text || P.page?.info?.bio || '');
   if ('reveal' in d) { t.previousElementSibling.hidden = false; t.remove(); }

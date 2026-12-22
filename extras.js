@@ -33,23 +33,83 @@ function stopTimer() {
   const s = D.session, b = s && D.books[s.id]; if (!b) { D.session = null; store(); return draw(); }
   const mins = Math.max(1, Math.round((Date.now() - s.start) / 6e4));
   sheet(`<form id="tm" class="step"><h2>${hm(mins)} of reading</h2>${mins > 240 ? '<p>That’s a long one. If you forgot to stop the timer, fix the minutes below.</p>' : ''}
-  <label>Minutes<input id="tm-m" inputmode="numeric" maxlength="4" value="${mins}"></label>
-  <label><span>How far in are you now? <span id="tm-n">${b.progress}%</span></span><input id="tm-p" type="range" min="0" max="100" value="${b.progress}"></label>
-  ${b.pages ? `<label>Or the page you’re on, of ${b.pages}<input id="tm-g" inputmode="numeric" maxlength="5" placeholder="Page"></label>` : ''}
+  <label>Minutes<input id="tm-m" inputmode="numeric" maxlength="4" value="${mins}"></label>${whereBox(b)}
   <div class="row"><button class="go">Save session</button><button type="button" id="tm-x">Throw it away</button></div><button type="button" class="link" data-do="close">Keep the timer running</button></form>`);
-  $('tm-p').oninput = e => $('tm-n').textContent = e.target.value + '%';
-  if (b.pages) $('tm-g').oninput = e => { const v = parseInt(e.target.value); if (v >= 0) { $('tm-p').value = Math.min(100, Math.round(v / b.pages * 100)); $('tm-n').textContent = $('tm-p').value + '%'; } };
+  const where = wireWhere(b);
   $('tm-x').onclick = () => { D.session = null; store(); $('sheet').close(); draw(); };
   $('tm').onsubmit = e => {
-    e.preventDefault(); const m = Math.min(1440, Math.max(1, parseInt($('tm-m').value) || mins)), q = +$('tm-p').value;
-    D.log.push({ id: s.id, t: s.start, d: today(), m, p: b.progress, q }); D.session = null; markDay(); $('sheet').close();
-    save(s.id, q >= 100 ? { status: 'finished' } : { progress: q });
-    if (q >= 100) openBook(s.id); else { const n = streaks().now; toast(n > 1 ? 'Saved. ' + n + ' days in a row.' : 'Saved.'); }
+    e.preventDefault(); const m = Math.min(1440, Math.max(1, parseInt($('tm-m').value) || mins)), w = where();
+    D.log.push({ id: s.id, t: s.start, d: today(), m, p: b.progress, q: w.patch.progress }); D.session = null; $('sheet').close(); saveWhere(s.id, w);
   };
 }
+
+/* ---------- Pages and percent ---------- */
+const AUDIO = /audible|spotify/i;
+const pctOf = (page, pages) => !pages ? 0 : page >= pages ? 100 : Math.min(99, Math.round(page / pages * 100)); // 100 only on the last page
+const curPage = b => b.page || Math.round(b.progress * b.pages / 100);
+const readingNow = () => all().filter(([, b]) => b.status === 'reading').sort((a, b) => b[1].touched - a[1].touched);
+function progLine(b) {
+  const p = curPage(b), t = AUDIO.test(b.source) ? '' : b.pages ? `Page ${p} of ${b.pages}` : p ? 'Page ' + p : '';
+  return `<div class="prog"><div class="bar" aria-hidden="true"><i style="width:${b.progress}%"></i></div><p><span>${t}</span><b>${b.progress}%</b></p></div>`;
+}
+// The "where are you now" fields, shared by the timer and Update progress
+function whereBox(b) {
+  const pct = b.pct ?? AUDIO.test(b.source);
+  return `<div class="two seg" role="group" aria-label="Count by"><button type="button" data-u="page" aria-pressed="${!pct}">Pages</button><button type="button" data-u="pct" aria-pressed="${pct}">Percent</button></div>
+  <div class="two" id="w-pages"><label>Page you’re on<input id="w-page" inputmode="numeric" maxlength="5" autocomplete="off" placeholder="${curPage(b)}"></label><label>Pages in the book<input id="w-total" inputmode="numeric" maxlength="5" autocomplete="off" value="${b.pages || ''}" placeholder="Not set"></label></div>
+  <label id="w-pcts"><span>Percent done</span><input id="w-pct" type="range" min="0" max="100" value="${b.progress}"></label>
+  <label id="w-readl">Pages you read<input id="w-read" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="0"></label>
+  <div id="w-out" aria-live="polite"></div>`;
+}
+function wireWhere(b) {
+  const n = id => { const v = parseInt($(id).value); return v >= 0 ? v : null; }, was = curPage(b);
+  let pct = b.pct ?? AUDIO.test(b.source), typed = false; // typed: "pages you read" was filled in by hand
+  const now = () => {
+    const pages = n('w-total') ?? b.pages; let page, progress;
+    if (pct) { progress = +$('w-pct').value; page = progress === b.progress ? was : Math.round(progress * pages / 100); }
+    else { page = n('w-page') ?? (typed ? was + (n('w-read') || 0) : was); if (pages) page = Math.min(page, pages); progress = !pages || (page === was && pages === b.pages) ? b.progress : pctOf(page, pages); }
+    return { patch: { page, pages, progress, pct }, read: typed ? n('w-read') || 0 : page - was };
+  };
+  const show = () => {
+    const w = now(); $('w-pages').hidden = pct; $('w-pcts').hidden = !pct; $('w-readl').hidden = AUDIO.test(b.source) || (pct && !w.patch.pages);
+    if (!typed) $('w-read').value = w.read > 0 ? w.read : ''; $('w-out').innerHTML = progLine({ ...b, ...w.patch });
+    $('sb').querySelectorAll('[data-u]').forEach(x => x.setAttribute('aria-pressed', (x.dataset.u === 'pct') === pct));
+  };
+  $('sb').querySelectorAll('[data-u]').forEach(x => x.onclick = () => { pct = x.dataset.u === 'pct'; show(); });
+  $('w-page').oninput = $('w-total').oninput = $('w-pct').oninput = show; $('w-read').oninput = () => { typed = $('w-read').value.trim() !== ''; show(); };
+  show(); return now;
+}
+function saveWhere(id, w) {
+  D.daily[today()] = Math.max(0, (D.daily[today()] || 0) + w.read); if (!D.daily[today()]) delete D.daily[today()];
+  markDay(); save(id, w.patch);
+  if (w.patch.progress >= 100) { save(id, { status: 'finished' }); return openBook(id); }
+  if (cur === id) fill();
+  const n = streaks().now, p = D.daily[today()]; toast('Saved.' + (p ? ' ' + plural(p, 'page') + ' today.' : '') + (n > 1 ? ' ' + n + ' days in a row.' : ''));
+}
+function logSheet(id) {
+  const b = D.books[id];
+  sheet(`<form id="lg" class="step"><h2>${esc(b.title)}</h2>${whereBox(b)}<div class="row"><button class="go">Save</button><button type="button" data-do="close">Cancel</button></div></form>`);
+  const where = wireWhere(b);
+  $('lg').onsubmit = e => { e.preventDefault(); const w = where(); $('sheet').close(); saveWhere(id, w); };
+}
+const pickRow = ([id, b], end) => `<div class="pickr"><span>${coverPic(b)}</span><div><b class="ti">${esc(b.title)}</b><p class="soft small">${b.progress}% read</p></div>${end}</div>`;
+// The daily question at the top of the Now page
+const checkIn = now => !now.length || D.days.includes(today()) || D.notToday === today() ? '' : '<div class="nudge first"><h2>Did you read today?</h2><div class="row"><button class="go" data-do="readyes">Yes</button><button data-do="readno">Not today</button></div></div>';
+function readYes() {
+  const L = readingNow().filter(([, b]) => !b.hide); if (L.length === 1) return logSheet(L[0][0]);
+  sheet(`<div class="step"><h2>Which book?</h2>${L.map(x => pickRow(x, `<button data-log="${esc(x[0])}">This one</button>`)).join('')}</div>`);
+}
+function nowBooks() {
+  sheet(`<div class="step"><h2>Books on your Now page</h2><p class="soft">Every book marked Reading is listed here. Turning one off keeps it in your library.</p>${readingNow().map(x => pickRow(x, `<button role="switch" aria-checked="${!x[1].hide}" aria-label="Show ${esc(x[1].title)}" data-shownow="${esc(x[0])}"></button>`)).join('')}<div class="row"><button class="go" data-do="close">Done</button></div></div>`);
+}
+function nowMore(id) {
+  sheet(`<div class="step" style="min-height:0"><h2>${esc(D.books[id].title)}</h2><button class="big" data-offnow="${esc(id)}">Take off this page</button><p class="soft small">It stays in your library, still marked Reading.</p><button class="big" data-stopbook="${esc(id)}">Did not finish</button><button class="link" data-do="close">Cancel</button></div>`);
+}
+function stopBook(id) { save(id, { status: 'stopped' }); openBook(id); toast('Moved to Did not finish.'); }
+
 function streakBlock() {
   const { now, best } = streaks(), t = today(), week = [...Array(7)].map((_, i) => shift(t, i - 6)), read = D.days.includes(t);
-  return `<section class="block"><h2>${now ? now + (now === 1 ? ' day' : ' days in a row') : 'Reading streak'}</h2><div class="panel"><div class="week">${week.map(d => `<div><i class="${D.days.includes(d) ? 'r' : ''}"></i>${noon(d).toLocaleDateString('en-US', { weekday: 'narrow' })}</div>`).join('')}</div><p class="soft" style="margin-top:12px">${read ? 'Today counts.' : now ? 'Read today to keep it going.' : 'Time a session or move your progress to start one.'}${best > now ? ' Your best is ' + best + ' days.' : ''}</p></div></section>`;
+  return `<section class="block"><h2>${now ? now + (now === 1 ? ' day' : ' days in a row') : 'Reading streak'}</h2><div class="panel"><div class="week">${week.map(d => `<div><i class="${D.days.includes(d) ? 'r' : ''}"></i>${noon(d).toLocaleDateString('en-US', { weekday: 'narrow' })}</div>`).join('')}</div><p class="soft" style="margin-top:12px">${read ? (D.daily[t] ? plural(D.daily[t], 'page') + ' today.' : 'Today counts.') : now ? 'Read today to keep it going.' : 'Update your progress or time a session to start one.'}${best > now ? ' Your best is ' + best + ' days.' : ''}</p></div></section>`;
 }
 
 /* ---------- Release countdowns ---------- */
