@@ -45,6 +45,13 @@
     <button class="link" id="hand">Type it in myself</button>
   </section>
 
+  <!-- READERS -->
+  <section id="v-readers" class="view" hidden>
+    <header><h1>Readers</h1></header>
+    <div id="rtabs" class="scroll" role="group" aria-label="Readers" hidden><button data-rt="feed">Following</button><button data-rt="discover">Discover</button><button data-rt="you">You</button></div>
+    <div id="readers"></div>
+  </section>
+
   <!-- YEAR -->
   <section id="v-year" class="view" hidden>
     <header><h1>Year in review</h1><select id="yr" aria-label="Year"></select></header>
@@ -56,6 +63,7 @@
   <button data-v="home"><svg viewBox="0 0 24 24"><path d="M12 6c-2-1.6-5-2-8-1.600v13c3-.4 6 0 8 1.600 2-1.600 5-2 8-1.600v-13c-3-.4-6 0-8 1.600zM12 6v13"/></svg>Now</button>
   <button data-v="library"><svg viewBox="0 0 24 24"><path d="M5 4v16M9 4v16M13 4v16M16.500 4.600l4 15"/></svg>Library</button>
   <button data-v="add"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Add</button>
+  <button data-v="readers"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.500"/><path d="M3 20c0-3.500 2.500-6 6-6s6 2.500 6 6M16 5a3.500 3.500 0 010 6.500M18 14.500c2 .8 3 2.800 3 5.500"/></svg>Readers</button>
   <button data-v="year"><svg viewBox="0 0 24 24"><path d="M5 20v-7M12 20V5M19 20v-10"/></svg>Year</button>
 </nav>
 
@@ -68,6 +76,7 @@
     <button class="link" id="rc">Clear rating</button>
   </div>
   <label>Your review<textarea id="rv" rows="4" maxlength="8000" placeholder="What did you think?"></textarea></label>
+  <div id="soc"></div>
   <div class="two"><label>Status<select id="ds"></select></label><label>Where you have it<select id="dw"></select></label></div>
   <label id="ol" hidden>Name of the app or place<input id="ow" maxlength="40" autocomplete="off"></label>
   <label id="pl"><span>How far in: <span id="pn"></span></span><input id="pg" type="range" min="0" max="100"></label>
@@ -82,7 +91,7 @@
     <div class="two"><label>Series<input id="e-series" maxlength="120"></label><label>Number in series<input id="e-no" inputmode="decimal" maxlength="6"></label></div>
     <div class="two"><label>Pages<input id="e-pages" inputmode="numeric" maxlength="5"></label><label>Release date<input id="e-rel" type="date"></label></div>
   </div></details>
-  <div class="row"><button data-do="sharebook">Share this book</button><button data-do="cover">Change cover</button></div>
+  <div class="row"><button data-do="sharebook">Share to social media</button><button data-do="cover">Change cover</button></div>
   <button class="link" id="del">Remove from my library</button>
 </div></dialog>
 
@@ -93,5 +102,6 @@
 <script src="search.js"></script>
 <script src="extras.js"></script>
 <script src="app.js"></script>
+<script src="social.js"></script>
 </body>
 </html>

@@ -2,7 +2,7 @@
 
 A private reading log that installs on your phone like an app. **[Try it live](https://chace02.github.io/verso/)**
 
-Plain HTML, CSS and JavaScript. No account, no server, no tracking and no build step.
+Plain HTML, CSS and JavaScript. No ads, no tracking and no build step. Works fully without an account, and an optional free account adds online backup and a community of readers.
 
 <p>
 <img src="docs/home.png" width="200" alt="Home screen with the current book, a running timer, a reading streak and a release countdown">
@@ -25,6 +25,8 @@ Someone close to me tracks their reading across Goodreads, Fable, Kindle and Aud
 - **Read:** timer, streak, and a finish estimate based on your own pace
 - **Look ahead:** countdowns for upcoming books and a mood-based picker
 - **Look back:** a yearly goal, a year in review and shareable images
+- **Read with others:** post reviews, follow readers, approve followers on a private account, and find people whose ratings match yours
+- **Share:** make an image or caption for Instagram, Snapchat, Facebook, X and more
 - **Own your data:** backup and restore, plus import from Goodreads and StoryGraph
 
 ## How it works
@@ -37,7 +39,8 @@ search ──► Open Library ──┐
 ```
 
 - **Two catalogs, one list.** Each has gaps: Open Library knows page counts and series order, and Apple Books covers more indie authors. Results are merged by title and author, then ranked by how well they match, allowing for typos.
-- **Private by design.** Books, ratings and reviews stay in the browser's storage on the phone. Only search terms, plus titles, authors and barcodes for lookups, go to the catalogs.
+- **Private by default.** Without an account, books, ratings and reviews stay in the browser's storage on the phone. Only search terms, plus titles, authors and barcodes for lookups, go to the catalogs. Nothing is posted unless someone turns it on for that book.
+- **Rules enforced by the database, not the app.** Accounts run on Firebase. `firestore.rules` decides who can read and change what, so a modified app still can't read a private account. 77 checks try to break those rules, including impersonation, self-approved follows and reading someone else's library.
 - **Nothing is trusted blindly.** Catalog results, imported files and backups are checked field by field, and text is escaped before it's shown.
 - **Works offline.** A service worker keeps a copy of the app. Search needs a connection.
 
@@ -63,12 +66,16 @@ node --test                   # runs the tests (needs Node 20 or newer)
 | `search.js` | Finding, merging and ranking books |
 | `app.js` | Saving, screens, check-ins, import and backup |
 | `extras.js` | Timer, streak, scanner, countdowns, mood picker and share images |
+| `social.js` | Accounts, online backup, reviews, following and matching |
+| `firestore.rules` | Who can read and change what |
+| `firebase.js` | The parts of the Firebase SDK the app uses, bundled |
 | `sw.js` | Offline copy and calendar files |
-| `tests/` | Tests for the search logic |
+| `tests/` | Tests for the search logic and the privacy rules |
 
 ## Known limits
 
-- Books live on one phone. There's no sync, so switching phones means using backup and restore.
+- Without an account, books live on one phone, so switching phones means using a backup file.
+- Accounts run on Firebase's free plan. If the daily limit is reached, community features pause until it resets.
 - Some indie paperback barcodes aren't in either catalog.
 - Moods come from catalog genres, so they're sometimes off.
 
@@ -76,4 +83,4 @@ node --test                   # runs the tests (needs Node 20 or newer)
 
 I designed Verso and directed the build with Claude, an AI coding assistant: setting requirements, testing it with a real user and deciding what to change.
 
-Barcode reading uses [zxing-wasm](https://github.com/Sec-ant/zxing-wasm) (MIT). Fonts are Gloock and Instrument Sans (SIL Open Font License).
+Barcode reading uses [zxing-wasm](https://github.com/Sec-ant/zxing-wasm) (MIT). Fonts are Gloock and Instrument Sans (SIL Open Font License). Accounts use the [Firebase JS SDK](https://github.com/firebase/firebase-js-sdk) (Apache 2.0).

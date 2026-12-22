@@ -1,0 +1,86 @@
+rules_version = '2';
+// Who can see and change what. This is pasted into the Firebase console.
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function on() { return request.auth != null; }
+    function me() { return request.auth.uid; }
+    // Posting needs a confirmed email and no ban
+    function canPost() { return on() && request.auth.token.email_verified == true && !exists(/databases/$(db)/documents/banned/$(me())); }
+    function profile(u) { return get(/databases/$(db)/documents/users/$(u)).data; }
+    function text(v, n) { return v is string && v.size() <= n; }
+    // Someone the owner has let in
+    function follows(u) { return get(/databases/$(db)/documents/follows/$(me() + '_' + u)).data.ok == true; }
+
+    match /users/{u} {
+      allow read: if on();
+      allow create: if on() && u == me() && okUser(request.resource.data)
+        && getAfter(/databases/$(db)/documents/usernames/$(request.resource.data.username)).data.uid == me();
+      allow update: if on() && u == me() && okUser(request.resource.data) && request.resource.data.username == resource.data.username;
+      allow delete: if on() && u == me();
+      function okUser(d) {
+        return d.keys().hasOnly(['username', 'bio', 'private']) && d.keys().hasAll(['username', 'bio', 'private'])
+          && d.username is string && d.username.matches('^[a-z0-9_]{3,20}$') && text(d.bio, 200) && d.private is bool;
+      }
+      match /blocks/{b} {
+        allow read, delete: if on() && u == me();
+        allow create, update: if on() && u == me() && request.resource.data.keys().hasOnly(['user']) && text(request.resource.data.user, 20);
+      }
+    }
+
+    // One owner per username
+    match /usernames/{n} {
+      allow get: if on();
+      allow create: if on() && request.resource.data.keys().hasOnly(['uid']) && request.resource.data.uid == me()
+        && !exists(/databases/$(db)/documents/users/$(me()))
+        && getAfter(/databases/$(db)/documents/users/$(me())).data.username == n;
+      allow delete: if on() && resource.data.uid == me() && !existsAfter(/databases/$(db)/documents/users/$(me()));
+    }
+
+    match /reviews/{id} {
+      allow read: if on() && (resource.data.priv == false || resource.data.uid == me() || follows(resource.data.uid));
+      allow create: if canPost() && okReview(request.resource.data) && request.resource.data.at == request.time;
+      allow update: if (canPost() && resource.data.uid == me() && okReview(request.resource.data) && request.resource.data.at == request.time)
+        || (on() && resource.data.uid == me() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['priv']) && request.resource.data.priv == getAfter(/databases/$(db)/documents/users/$(me())).data.private);
+      allow delete: if on() && resource.data.uid == me();
+      function okReview(d) {
+        return d.keys().hasOnly(['uid', 'user', 'key', 'title', 'author', 'cover', 'rating', 'spice', 'text', 'spoiler', 'priv', 'at'])
+          && d.uid == me() && id == me() + '_' + d.key && text(d.key, 130)
+          && d.user == profile(me()).username && d.priv == getAfter(/databases/$(db)/documents/users/$(me())).data.private
+          && text(d.title, 200) && d.title.size() > 0 && text(d.author, 200) && text(d.text, 4000) && d.spoiler is bool
+          && (d.cover == '' || (text(d.cover, 500) && d.cover.matches('https://(covers[.]openlibrary[.]org|[a-z0-9-]+[.]mzstatic[.]com)/.*')))
+          && (d.rating == null || (d.rating is number && d.rating >= 0 && d.rating <= 5))
+          && (d.spice == null || (d.spice is number && d.spice >= 0 && d.spice <= 5));
+      }
+    }
+
+    match /follows/{id} {
+      allow read: if on() && (resource.data.from == me() || resource.data.to == me());
+      allow create: if canPost() && okFollow(request.resource.data);
+      // Only the person being followed can approve
+      allow update: if on() && resource.data.to == me() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ok']) && request.resource.data.ok == true;
+      allow delete: if on() && (resource.data.from == me() || resource.data.to == me());
+      function okFollow(d) {
+        return d.keys().hasOnly(['from', 'to', 'fromUser', 'toUser', 'priv', 'ok']) && d.from == me() && d.to is string && d.to != me() && id == me() + '_' + d.to
+          && d.fromUser == profile(me()).username && d.toUser == profile(d.to).username
+          && d.priv == profile(d.to).private && d.ok == !profile(d.to).private
+          && !exists(/databases/$(db)/documents/users/$(d.to)/blocks/$(me()));
+      }
+    }
+
+    // Reports can be sent but never read by the app. The owner reads them in the console.
+    match /reports/{id} {
+      allow create: if canPost() && request.resource.data.keys().hasOnly(['by', 'what', 'user', 'reason', 'text', 'at']) && request.resource.data.by == me()
+        && text(request.resource.data.what, 200) && text(request.resource.data.user, 20) && text(request.resource.data.reason, 100) && text(request.resource.data.text, 4000) && request.resource.data.at == request.time;
+    }
+
+    // Private library backups
+    match /libs/{u} {
+      allow read, delete: if on() && u == me();
+      allow create, update: if on() && u == me() && request.resource.data.keys().hasOnly(['at', 'n']) && request.resource.data.at is number && request.resource.data.n is int && request.resource.data.n <= 8;
+      match /parts/{p} {
+        allow read, delete: if on() && u == me();
+        allow create, update: if on() && u == me() && p.matches('^[0-7]$') && request.resource.data.keys().hasOnly(['b']) && request.resource.data.b is bytes && request.resource.data.b.size() <= 900000;
+      }
+    }
+  }
+}

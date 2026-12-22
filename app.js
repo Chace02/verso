@@ -47,16 +47,20 @@ function tidy(b) {
     review: txt(b.review, 8000), quotes: (Array.isArray(b.quotes) ? b.quotes : []).map(q => txt(q, 1500)).slice(0, 200), dnf: txt(b.dnf, 300),
     progress: num(+b.progress, 0, 100) || 0, started: date(b.started), finished: date(b.finished), reads: (Array.isArray(b.reads) ? b.reads : []).filter(date),
     added: +b.added || Date.now(), touched: +b.touched || Date.now(), snooze: +b.snooze || 0, looked: +b.looked || 0,
-    release: date(b.release), moods: (Array.isArray(b.moods) ? b.moods : []).filter(m => typeof m === 'string' && m in MOODS), v: +b.v || 0
+    release: date(b.release), moods: (Array.isArray(b.moods) ? b.moods : []).filter(m => typeof m === 'string' && m in MOODS), v: +b.v || 0,
+    shared: b.shared === true, spoiler: b.spoiler === true
   };
 }
-const blank = () => ({ name: '', goals: {}, books: {}, series: {}, snooze: 0, backedUp: 0, changes: 0, guide: null, log: [], days: [], session: null });
+const blank = () => ({ name: '', goals: {}, books: {}, series: {}, snooze: 0, backedUp: 0, changes: 0, guide: null, log: [], days: [], session: null, owner: '', cloudAt: 0, dirty: false, gone: {}, outbox: {} });
 function clean(d) {
   const o = blank();
   o.name = txt(d.name, 30); o.snooze = +d.snooze || 0; o.backedUp = +d.backedUp || 0; o.changes = +d.changes || 0;
   if (GUIDE[d.guide?.path]) o.guide = { path: d.guide.path, step: num(+d.guide.step, 0, GUIDE[d.guide.path].length - 1) || 0 };
   for (const [y, g] of Object.entries(d.goals || {})) if (/^\d{4}$/.test(y) && +g > 0) o.goals[y] = Math.round(+g);
   for (const [id, b] of Object.entries(d.books || {})) if (b?.title && /^b[a-z0-9]+$/.test(id)) o.books[id] = tidy(b);
+  o.owner = txt(d.owner, 60); o.cloudAt = +d.cloudAt || 0; o.dirty = d.dirty === true;
+  for (const [id, t] of Object.entries(d.gone || {})) if (/^b[a-z0-9]+$/.test(id) && +t > 0) o.gone[id] = +t;
+  for (const [k, id] of Object.entries(d.outbox || {})) if (/^[a-z0-9-]{1,120}$/.test(k)) o.outbox[k] = txt(id, 40);
   if (Array.isArray(d.log)) o.log = d.log.filter(x => x && date(x.d) && +x.m > 0).map(x => ({ id: txt(x.id, 40), t: +x.t || 0, d: x.d, m: +x.m, p: num(+x.p, 0, 100) || 0, q: num(+x.q, 0, 100) || 0 }));
   if (Array.isArray(d.days)) o.days = [...new Set(d.days.filter(date))];
   if (o.books[d.session?.id] && +d.session.start > 0) o.session = { id: d.session.id, start: +d.session.start };
@@ -67,6 +71,7 @@ let D = blank(), broken = false;
 try { const raw = localStorage.getItem(SAVE); if (raw) D = clean(JSON.parse(raw)); } catch (e) { broken = true; }
 function store() {
   if (broken) return;
+  if (typeof queueSync === 'function') queueSync();
   try { localStorage.setItem(SAVE, JSON.stringify(D)); } catch (e) { toast('This phone would not save that change. Make a backup from Settings.'); }
 }
 navigator.storage?.persist?.().catch(() => {});
@@ -87,8 +92,10 @@ function save(id, patch, note) {
   }
   if ((patch.progress != null && patch.progress !== old.progress) || (patch.status === 'finished' && old.status === 'reading')) markDay();
   if (b.status !== 'reading' && D.session?.id === id) D.session = null;
+  const post = ['rating', 'review', 'spice', 'shared', 'spoiler', 'title', 'author', 'cover'].some(k => k in patch);
+  if (b.shared || old.shared) if (post) queueReview(id, b, old);
   D.books[id] = b; D.changes++; store(); draw();
-  if (note) toast(note, 'Undo', () => { D.books[id] = old; store(); draw(); if (cur === id) fill(); });
+  if (note) toast(note, 'Undo', () => { D.books[id] = { ...old, touched: Date.now() }; if (post && (b.shared || old.shared)) queueReview(id, old, b); store(); draw(); if (cur === id) fill(); });
 }
 function add(h, status) {
   const had = same(h); if (had) return had[0];
@@ -179,10 +186,10 @@ function go(v) {
   for (const b of $('nav').children) b.toggleAttribute('aria-current', b.dataset.v === v);
   scrollTo(0, 0); draw(); if (v === 'add' && !hits.length) $('q').focus();
 }
-$('nav').onclick = e => { const b = e.target.closest('[data-v]'); if (b) go(b.dataset.v); };
+$('nav').onclick = e => { const b = e.target.closest('[data-v]'); if (b) { if (b.dataset.v === 'readers' && view === 'readers') P.page = null; go(b.dataset.v); } };
 function draw() {
   if (document.activeElement?.matches?.('#home input[type=range]') && sliding) return; // never redraw under a moving finger
-  ({ home: drawHome, library: drawLibrary, add: drawHits, year: drawYear })[view]();
+  ({ home: drawHome, library: drawLibrary, add: drawHits, year: drawYear, readers: () => drawReaders() })[view]();
 }
 let sliding = false;
 
@@ -218,7 +225,7 @@ function nudges(B) {
   for (const [id, b] of B) if (b.release && !waiting(b) && ['want', 'owned'].includes(b.status)) L.unshift(`<div class="nudge" data-id="${esc(id)}"><p><b>${esc(b.title)}</b> is out${daysTo(b.release) ? '' : ' today'}.</p><div class="row"><button class="go" data-n="reading">Start it</button><button data-n="own">I have it</button><button class="link" data-n="seen">Not yet</button></div></div>`);
   const last = Math.max(0, ...B.map(([, b]) => b.touched));
   if (B.length && !B.some(([, b]) => b.status === 'reading') && now - last >= WEEK && now > D.snooze) L.push(`<div class="nudge"><p>No updates in ${ago(last)} days. Reading anything new?</p><div class="row"><button class="go" data-do="add">Add a book</button><button class="link" data-n="quiet">Ask me next week</button></div></div>`);
-  if (B.length >= 5 && D.changes >= 10 && now - D.backedUp > 30 * DAY && now > D.snooze) L.push(`<div class="nudge"><p>Your books live only on this phone. Save a backup copy?</p><div class="row"><button class="go" data-do="backup">Back up now</button><button class="link" data-n="quiet">Ask me next week</button></div></div>`);
+  if (!D.owner && B.length >= 5 && D.changes >= 10 && now - D.backedUp > 30 * DAY && now > D.snooze) L.push(`<div class="nudge"><p>Your books live only on this phone. Save a backup copy?</p><div class="row"><button class="go" data-do="backup">Back up now</button><button class="link" data-n="quiet">Ask me next week</button></div></div>`);
   return L.slice(0, 3).join('') + (L.length > 3 ? `<p class="soft small" style="margin-top:10px">${L.length - 3} more after these.</p>` : '');
 }
 
@@ -283,6 +290,7 @@ document.addEventListener('click', e => {
   if (d.allread) return readAll(d.allread);
   if (d.timer) return startTimer(d.timer);
   if ('mood' in d) return pickMood(d.mood);
+  if (SOCIAL[d.do]) return SOCIAL[d.do]();
   if (d.do) ({ add: () => { $('sheet').close(); go('add'); }, settings, goal: goalSheet, pick, backup, install: async () => { const e = installEvent; installEvent = null; e?.prompt(); if ((await e?.userChoice)?.outcome === 'accepted') skipInstall = true; draw(); }, scan, snap, stop: stopTimer, shareyear: () => shareSheet('year', year), sharebook: () => { const id = cur; $('dlg').close(); shareSheet('book', id); }, cover: coverSheet, skip: () => { skipInstall = true; draw(); }, close: () => $('sheet').close(), restore: () => choose(restore), import: () => choose(importCSV), guide, unpath: () => { D.guide = null; store(); draw(); guide(); }, unguide: () => { D.guide = null; store(); draw(); }, back: () => step(-1), next: () => step(1), copy: copyLink, seeall: () => { $('sheet').close(); tab = 'all'; go('library'); } })[d.do]();
 });
 $('home').addEventListener('input', e => { if ('prog' in e.target.dataset) { sliding = true; e.target.closest('.now').querySelector('.pct').textContent = e.target.value + '%'; } });
@@ -290,7 +298,9 @@ $('home').addEventListener('change', e => { if ('prog' in e.target.dataset) { sl
 
 /* ---------- One book ---------- */
 const PEPPER = '<svg viewBox="0 0 24 24"><path d="M8 8c-3 4-3 9 2 12 5-1 9-6 8-13-3-2-7-2-10 1z"/><path d="M14 6c0-2 1-3 3-3"/></svg>';
-function openBook(id) { if (!D.books[id]) return; cur = id; fill(); if (!$('dlg').open) $('dlg').showModal(); $('dlg').scrollTop = 0; $('dx').focus({ preventScroll: true }); }
+let opened = null; // how the book looked when its page was opened
+function keepQuote() { const q = $('qn').value.trim(); $('qn').value = ''; if (q && D.books[cur]) save(cur, { quotes: [...D.books[cur].quotes, q] }); }
+function openBook(id) { if (!D.books[id]) return; if (cur && cur !== id) { flush(); keepQuote(); } if (cur !== id) opened = D.books[id]; cur = id; fill(); if (!$('dlg').open) $('dlg').showModal(); $('dlg').scrollTop = 0; $('dx').focus({ preventScroll: true }); }
 function rateUI(v) { $('rs').style.setProperty('--p', (v || 0) * 20 + '%'); $('rr').value = v || 0; $('rr').setAttribute('aria-valuetext', v == null ? 'Not rated' : v + ' stars'); $('rn').textContent = v == null ? 'Rate it' : v; $('rc').hidden = v == null; }
 function fill() {
   const b = D.books[cur]; if (!b) return;
@@ -304,7 +314,7 @@ function fill() {
   const used = {}; all().forEach(([, x]) => x.tags.forEach(t => used[t] = (used[t] || 0) + 1));
   $('tg').innerHTML = [...new Set([...b.tags, ...Object.keys(used).sort((x, y) => used[y] - used[x]), ...TAGS])].map(t => `<button data-t="${esc(t)}" aria-pressed="${b.tags.includes(t)}">${esc(t)}</button>`).join('');
   $('qt').innerHTML = b.quotes.map((q, i) => `<blockquote>${esc(q)}<button class="link" data-q="${i}">Remove</button></blockquote>`).join('');
-  $('e-rel').value = b.release; $('d1').value = b.started; $('d2').value = b.finished;
+  $('soc').innerHTML = shareBox(b); $('e-rel').value = b.release; $('d1').value = b.started; $('d2').value = b.finished;
   $('rr2').innerHTML = (b.reads.length ? `<p class="soft">Also finished ${b.reads.map(d => new Date(d + 'T12:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })).join(', ')}</p>` : '') + (b.status === 'finished' ? '<button data-again>Read it again</button>' : '');
   $('e-title').value = b.title; $('e-author').value = b.author; $('e-series').value = b.series; $('e-no').value = b.no; $('e-pages').value = b.pages || '';
 }
@@ -332,10 +342,10 @@ for (const [id, f] of [['e-title', 'title'], ['e-author', 'author'], ['e-series'
 };
 $('e-rel').onchange = e => save(cur, { release: date(e.target.value) });
 $('dx').onclick = () => $('dlg').close();
-$('dlg').onclose = () => { flush(); if ($('qn').value.trim() && D.books[cur]) save(cur, { quotes: [...D.books[cur].quotes, $('qn').value.trim()] }); $('qn').value = ''; cur = null; document.body.append($('toast')); };
+$('dlg').onclose = () => { if ($('dlg').open) return; flush(); const id = cur, b = D.books[id], fresh = b && opened && b.review && b.review !== opened.review; keepQuote(); cur = null; opened = null; document.body.append($('toast')); if (fresh && !$('sheet').open) toast('Review saved.', 'Share it', () => { shareOpts.review = true; shareSheet('book', id); }); };
 $('sheet').onclose = () => { if ($('sheet').open) return; stopCamera(); // reopened already? leave it alone
   $('sb').innerHTML = ''; document.body.append($('toast')); };
-$('del').onclick = () => { flush(); const id = cur, b = D.books[id]; $('dlg').close(); delete D.books[id]; if (D.session?.id === id) D.session = null; store(); draw(); toast('Removed ' + b.title + '.', 'Undo', () => { D.books[id] = b; store(); draw(); }); };
+$('del').onclick = () => { flush(); const id = cur, b = D.books[id]; $('dlg').close(); delete D.books[id]; D.gone[id] = Date.now(); if (b.shared) queueReview(id, null, b); if (D.session?.id === id) D.session = null; store(); draw(); toast('Removed ' + b.title + '.', 'Undo', () => { D.books[id] = { ...b, touched: Date.now() }; delete D.gone[id]; if (b.shared) queueReview(id, b, null); store(); draw(); }); };
 for (const d of [$('dlg'), $('sheet')]) d.addEventListener('click', e => { if (e.target === d) d.close(); });
 
 /* ---------- Adding books ---------- */
@@ -372,9 +382,10 @@ function settings() {
   sheet(`<div class="bh" style="grid-template-columns:minmax(0,1fr) auto"><h2>Settings</h2><button class="go" data-do="close">Done</button></div>
   <label>Your name<input id="nm" maxlength="30" autocomplete="off" value="${esc(D.name)}"></label>
   <div><h3>Weekly reminder</h3><p class="soft">Adds a Sunday 7 PM reminder to your ${ANDROID ? 'phone’s' : 'iPhone'} calendar, so your phone nudges you even when Verso is closed.</p><p style="margin-top:10px"><a href="reminder.ics" style="color:inherit">Add the reminder</a></p></div>
-  <div><h3>Backup</h3><p class="soft">Your books are saved only on this phone. Save a copy to ${ANDROID ? 'Google Drive' : 'Files or iCloud Drive'}, especially before switching phones or deleting the app.</p><p class="soft">${D.backedUp ? 'Last backup ' + new Date(D.backedUp).toLocaleDateString() + '.' : 'No backup yet.'}</p><div class="row" style="margin-top:10px"><button class="go" data-do="backup">Back up</button><button data-do="restore">Restore from a file</button></div></div>
+  <div><h3>Account</h3><p class="soft">${D.owner ? 'Your library is backed up online. Sign in on another phone to get it there.' : 'Optional and free. Backs up your library online, and lets you share reviews and follow other readers.'}</p><div style="margin-top:10px"><button data-do="readers">${D.owner ? 'Open my account' : 'Set up an account'}</button></div></div>
+  <div><h3>Backup file</h3><p class="soft">${D.owner ? 'An extra copy you keep yourself.' : 'Your books are saved only on this phone.'} Save a copy to ${ANDROID ? 'Google Drive' : 'Files or iCloud Drive'}, especially before switching phones or deleting the app.</p><p class="soft">${D.backedUp ? 'Last backup ' + new Date(D.backedUp).toLocaleDateString() + '.' : 'No backup yet.'}</p><div class="row" style="margin-top:10px"><button class="go" data-do="backup">Back up</button><button data-do="restore">Restore from a file</button></div></div>
   <div><h3>Bring in your books</h3><p class="soft">Copies your whole Goodreads history, ratings and reviews included. The guide takes it one step at a time.</p><div class="row" style="margin-top:10px"><button class="go" data-do="guide">Start the guide</button><button data-do="import">I have the file</button></div><p class="soft small" style="margin-top:10px">Files from StoryGraph, and Goodreads-style files from Fable or Audible export tools, work too.</p></div>
-  <p class="soft small">Book details come from Open Library and Apple Books. What you type in search goes to them. Your ratings, reviews and quotes never leave this phone.</p>`);
+  <p class="soft small">Book details come from Open Library and Apple Books. What you type in search goes to them. Without an account, your ratings, reviews and quotes never leave this phone. <a href="privacy.html" target="_blank" rel="noopener" style="color:inherit">Privacy and community rules</a></p>`);
   $('nm').onchange = e => { D.name = e.target.value.trim(); store(); draw(); };
 }
 $('gear').onclick = settings;
@@ -405,12 +416,21 @@ async function backup() {
 }
 let onFile; function choose(fn) { onFile = fn; $('file').value = ''; $('file').click(); }
 $('file').onchange = async e => { const f = e.target.files[0]; if (f) { try { onFile(await f.text()); } catch (x) { toast('That file couldn’t be read.'); } } };
+// Combines another copy of the library with this one. The newest version of each book wins, and removed books stay removed.
+function mergeIn(n) {
+  let k = 0;
+  for (const [id, t] of Object.entries(n.gone)) { D.gone[id] = Math.max(D.gone[id] || 0, t); if (D.books[id] && D.books[id].touched < t) delete D.books[id]; }
+  for (const [id, b] of Object.entries(n.books)) {
+    const o = D.books[id]; if (!o && D.gone[id] >= b.touched) continue;
+    if (!o || o.touched < b.touched || (o.touched === b.touched && !o.cover && b.cover)) { D.books[id] = b; delete D.gone[id]; k++; }
+  }
+  const seen = new Set(D.log.map(x => x.t)); D.log.push(...n.log.filter(x => !seen.has(x.t))); D.days = [...new Set([...D.days, ...n.days])];
+  D.name = D.name || n.name; D.goals = { ...n.goals, ...D.goals }; D.series = { ...n.series, ...D.series };
+  return k;
+}
 function restore(text) {
   let d; try { d = JSON.parse(text); } catch (e) { } if (d?.app !== 'verso') return toast('That isn’t a Verso backup file.');
-  const n = clean(d); let k = 0;
-  for (const [id, b] of Object.entries(n.books)) if (!D.books[id] || D.books[id].touched < b.touched) { D.books[id] = b; k++; } // newest copy of each book wins
-  const seen = new Set(D.log.map(x => x.t)); D.log.push(...n.log.filter(x => !seen.has(x.t))); D.days = [...new Set([...D.days, ...n.days])];
-  D.name = D.name || n.name; D.goals = { ...n.goals, ...D.goals }; D.series = { ...n.series, ...D.series }; broken = false;
+  const k = mergeIn(clean(d)); broken = false;
   store(); draw(); $('sheet').close(); toast(k ? 'Restored ' + plural(k, 'book') + '.' : 'Everything in that backup is already here.');
 }
 function parseCSV(t) { // handles commas, quotes and line breaks inside reviews

@@ -185,13 +185,21 @@ async function yearCard(y) {
   if (fav && fav[1] > 1) { x.fillStyle = '#a9cdbd'; x.font = '500 38px Instrument, sans-serif'; x.fillText('Most read author', 540, 1530); x.fillStyle = '#f3f6ee'; text(x, fav[0], 540, 1610, 900, 68, 1, 'Gloock'); }
   foot(x); return c;
 }
+// A short caption that fits in a post on X
+function caption(b, y) {
+  if (!b) { const n = finishes(y).length; return `I finished ${plural(n, 'book')} in ${y}.`; }
+  const head = `${b.title}${b.author ? ' by ' + b.author : ''}${rated(b) ? `\n${b.rating} out of 5 stars` : ''}`, room = 270 - head.length, t = shareOpts.review ? b.review.replace(/\s+/g, ' ').trim() : '';
+  return head + (t && room > 40 ? '\n\n' + (t.length > room ? t.slice(0, room - 1).replace(/\s+\S*$/, '') + '…' : t) : '');
+}
 let shareOpts = { review: false, spice: true };
 async function shareSheet(kind, id) {
   const b = kind === 'book' && D.books[id], can = b && [b.review && ['review', 'My review'], b.spice && ['spice', 'Spice']].filter(Boolean);
-  const html = img => `<div class="bh" style="grid-template-columns:minmax(0,1fr) auto"><h2>Share</h2><button data-do="close">Close</button></div><div class="card">${img}</div>${can?.length ? `<div class="row chips" style="justify-content:center">${can.map(([k, t]) => `<button data-opt="${k}" aria-pressed="${shareOpts[k]}">${t}</button>`).join('')}</div>` : ''}<button class="go big" id="sh" disabled>Share image</button>`;
+  const html = img => `<div class="bh" style="grid-template-columns:minmax(0,1fr) auto"><h2>Share</h2><button data-do="close">Close</button></div><div class="card">${img}</div>${can?.length ? `<div class="row chips" style="justify-content:center">${can.map(([k, t]) => `<button data-opt="${k}" aria-pressed="${shareOpts[k]}">${t}</button>`).join('')}</div>` : ''}<button class="go big" id="sh" disabled>Share the image</button><p class="soft small">Opens your phone’s share menu. Pick Instagram, Snapchat, Facebook, Messages or any app you have.</p><div class="row"><button id="shx">Post on X</button><button id="shc">Copy a caption</button></div>`;
   shareFile = null; sheet(html('<p class="soft">Making your image…</p>'));
   const wire = () => $('sb').querySelectorAll('[data-opt]').forEach(o => o.onclick = () => { shareOpts[o.dataset.opt] = !shareOpts[o.dataset.opt]; shareSheet(kind, id); }); wire();
   const c = b ? await bookCard(b, { ...shareOpts }) : await yearCard(id), blob = await new Promise(r => c.toBlob(r, 'image/png')); if (!$('sheet').open || !$('sh')) return;
+  const words = caption(b, id); $('shc').onclick = () => navigator.clipboard.writeText(words).then(() => toast('Caption copied. Paste it into your post.'), () => toast('Copying didn’t work. Try again.'));
+  $('shx').onclick = () => { const a = document.createElement('a'); a.href = 'https://x.com/intent/post?text=' + encodeURIComponent(words); a.target = '_blank'; a.rel = 'noopener'; a.click(); };
   shareFile = new File([blob], b ? 'book.png' : 'my-year-in-books.png', { type: 'image/png' }); const u = URL.createObjectURL(blob);
   $('sb').querySelector('.card').innerHTML = `<img src="${u}" alt="Preview of your share image">`; const btn = $('sh'); btn.disabled = false;
   btn.onclick = async () => {
