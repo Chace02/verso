@@ -1,0 +1,201 @@
+/* extras.js: reading timer and streak, share images, barcode scanner, mood picker, release countdowns */
+
+/* ---------- Dates ---------- */
+const dayStr = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+const noon = s => new Date(s + 'T12:00');
+const daysTo = s => Math.round((noon(s) - noon(today())) / DAY);
+const shift = (s, n) => { const d = noon(s); d.setDate(d.getDate() + n); return dayStr(d); };
+const pretty = (s, y) => noon(s).toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(y ? { year: 'numeric' } : {}) });
+const hm = m => m < 60 ? m + ' min' : Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + m % 60 + ' min' : '');
+const waiting = b => !!b.release && daysTo(b.release) > 0; // not published yet
+
+/* ---------- Timer, streak and pace ---------- */
+function markDay() { const t = today(); if (!D.days.includes(t)) D.days.push(t); }
+function streaks() {
+  const have = new Set(D.days); let now = 0, best = 0, d = have.has(today()) ? today() : shift(today(), -1);
+  while (have.has(d)) { now++; d = shift(d, -1); }
+  for (const s of have) if (!have.has(shift(s, -1))) { let n = 1, e = s; while (have.has(e = shift(e, 1))) n++; best = Math.max(best, n); }
+  return { now, best };
+}
+// How long is left in a book, worked out from timed sessions
+function forecast(id, b) {
+  const L = D.log.filter(x => x.id === id && x.q > x.p); if (!L.length || b.progress >= 100) return '';
+  const got = L.reduce((a, x) => a + x.q - x.p, 0), min = L.reduce((a, x) => a + x.m, 0), left = 100 - b.progress; if (got < 3 || !min) return '';
+  const span = 1 - daysTo(L.map(x => x.d).sort()[0]), out = ['About ' + hm(Math.max(1, Math.round(left * min / got / 5) * 5 || 5)) + ' left'];
+  if (span >= 2) out.push('done around ' + pretty(shift(today(), Math.ceil(left / (got / span)))));
+  return out.join(', ') + '.';
+}
+const clockText = () => { const s = Math.max(0, Math.floor((Date.now() - D.session.start) / 1000)); return (s >= 3600 ? Math.floor(s / 3600) + ':' : '') + String(Math.floor(s / 60) % 60).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
+setInterval(() => { if (D.session) for (const c of document.querySelectorAll('.clock')) c.textContent = clockText(); }, 1000);
+
+function startTimer(id) { if (D.session && D.session.id !== id) return toast('A timer is already running. Stop that one first.'); D.session = { id, start: Date.now() }; store(); draw(); }
+function stopTimer() {
+  const s = D.session, b = s && D.books[s.id]; if (!b) { D.session = null; store(); return draw(); }
+  const mins = Math.max(1, Math.round((Date.now() - s.start) / 6e4));
+  sheet(`<form id="tm" class="step"><h2>${hm(mins)} of reading</h2>${mins > 240 ? '<p>That’s a long one. If you forgot to stop the timer, fix the minutes below.</p>' : ''}
+  <label>Minutes<input id="tm-m" inputmode="numeric" maxlength="4" value="${mins}"></label>
+  <label><span>How far in are you now? <span id="tm-n">${b.progress}%</span></span><input id="tm-p" type="range" min="0" max="100" value="${b.progress}"></label>
+  ${b.pages ? `<label>Or the page you’re on, of ${b.pages}<input id="tm-g" inputmode="numeric" maxlength="5" placeholder="Page"></label>` : ''}
+  <div class="row"><button class="go">Save session</button><button type="button" id="tm-x">Throw it away</button></div><button type="button" class="link" data-do="close">Keep the timer running</button></form>`);
+  $('tm-p').oninput = e => $('tm-n').textContent = e.target.value + '%';
+  if (b.pages) $('tm-g').oninput = e => { const v = parseInt(e.target.value); if (v >= 0) { $('tm-p').value = Math.min(100, Math.round(v / b.pages * 100)); $('tm-n').textContent = $('tm-p').value + '%'; } };
+  $('tm-x').onclick = () => { D.session = null; store(); $('sheet').close(); draw(); };
+  $('tm').onsubmit = e => {
+    e.preventDefault(); const m = Math.min(1440, Math.max(1, parseInt($('tm-m').value) || mins)), q = +$('tm-p').value;
+    D.log.push({ id: s.id, t: s.start, d: today(), m, p: b.progress, q }); D.session = null; markDay(); $('sheet').close();
+    save(s.id, q >= 100 ? { status: 'finished' } : { progress: q });
+    if (q >= 100) openBook(s.id); else { const n = streaks().now; toast(n > 1 ? 'Saved. ' + n + ' days in a row.' : 'Saved.'); }
+  };
+}
+function streakBlock() {
+  const { now, best } = streaks(), t = today(), week = [...Array(7)].map((_, i) => shift(t, i - 6)), read = D.days.includes(t);
+  return `<section class="block"><h2>${now ? now + (now === 1 ? ' day' : ' days in a row') : 'Reading streak'}</h2><div class="panel"><div class="week">${week.map(d => `<div><i class="${D.days.includes(d) ? 'r' : ''}"></i>${noon(d).toLocaleDateString('en-US', { weekday: 'narrow' })}</div>`).join('')}</div><p class="soft" style="margin-top:12px">${read ? 'Today counts.' : now ? 'Read today to keep it going.' : 'Time a session or move your progress to start one.'}${best > now ? ' Your best is ' + best + ' days.' : ''}</p></div></section>`;
+}
+
+/* ---------- Release countdowns ---------- */
+function comingSoon(B) {
+  const L = B.filter(([, b]) => waiting(b)).sort((a, b) => a[1].release.localeCompare(b[1].release)); if (!L.length) return '';
+  return `<section class="block"><h2>Coming soon</h2><div style="display:grid;gap:14px">${L.slice(0, 5).map(([id, b]) => { const n = daysTo(b.release); return `<div class="next">${coverBtn(id, b)}<div><b>${esc(b.title)}</b><br><span class="soft small">${pretty(b.release, 1)}</span><br><a class="small" href="${calLink(b)}" data-cal="${esc(id)}">Add to calendar</a></div><div class="days"><b>${n}</b>${n === 1 ? 'day' : 'days'}</div></div>`; }).join('')}</div></section>`;
+}
+const calLink = b => 'cal.ics?t=' + encodeURIComponent(b.title + ' is out today') + '&d=' + b.release.replace(/-/g, '');
+// sw.js builds the calendar file. Without it, stop here instead of opening a missing page.
+document.addEventListener('click', e => { if (e.target.closest('[data-cal],[href="reminder.ics"]') && !navigator.serviceWorker?.controller) { e.preventDefault(); toast('Close Verso, open it again, then try that once more.'); } });
+
+/* ---------- Mood picker ---------- */
+const MOODS = { short: 'Something short', long: 'A big one', spicy: 'Spicy', cozy: 'Cozy', dark: 'Dark', magic: 'Magical', swoony: 'Swoony' };
+function moodsOf(b) {
+  const m = new Set([...b.moods, ...moodsFrom([...b.tags, b.series].join(', '))]);
+  if (b.pages && b.pages <= 250) m.add('short'); if (b.pages >= 500) m.add('long'); if (b.spice >= 3) m.add('spicy'); if (b.spice === 0) m.delete('spicy');
+  if (m.has('dark')) m.delete('cozy');
+  return m;
+}
+const shelfPool = () => { const f = s => all().filter(([, b]) => b.status === s && !waiting(b)), own = f('owned'); return own.length ? own : f('want'); };
+let lastPick = '';
+function pick() {
+  const pool = shelfPool(); if (!pool.length) return toast('Add a few books you own or want first.');
+  const n = Object.keys(MOODS).map(k => [k, pool.filter(([, b]) => moodsOf(b).has(k)).length]).filter(x => x[1]);
+  sheet(`<div class="step"><h2>What are you in the mood for?</h2><p class="soft">Picking from ${plural(pool.length, 'book')} ${pool[0][1].status === 'owned' ? 'you own' : 'on your want list'}.</p><button class="go big" data-mood="">Surprise me</button><div class="moods">${n.map(([k, c]) => `<button data-mood="${k}">${MOODS[k]} <span class="soft">${c}</span></button>`).join('')}</div><button class="link" data-do="close">Not today</button></div>`);
+}
+function pickMood(k) {
+  const pool = shelfPool().filter(([, b]) => !k || moodsOf(b).has(k)), rest = pool.filter(([id]) => id !== lastPick), from = rest.length ? rest : pool; if (!from.length) return pick();
+  const [id, b] = from[Math.floor(Math.random() * from.length)]; lastPick = id;
+  sheet(`<div class="mid" style="gap:16px;text-align:center"><div style="width:170px">${coverPic(b)}</div><div><h2>${esc(b.title)}</h2><p class="soft">${esc([by(b), b.pages ? b.pages + ' pages' : ''].filter(Boolean).join(', '))}</p></div><div class="row"><button class="go" id="ps">Start reading</button>${pool.length > 1 ? `<button data-mood="${k}">Pick another</button>` : ''}</div><button class="link" data-do="pick">Change the mood</button></div>`);
+  $('ps').onclick = () => { $('sheet').close(); save(id, { status: 'reading' }, 'Enjoy it.'); go('home'); };
+}
+
+/* ---------- Barcode scanner ---------- */
+let camera = null;
+function stopCamera() { camera?.getTracks().forEach(t => t.stop()); camera = null; }
+const loadScript = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = no; document.head.append(s); });
+let reader; // the barcode reader is big, so it loads only on the first scan
+const getReader = () => reader ||= (window.ZXingWASM ? Promise.resolve() : loadScript('zxing.js')).then(() => { ZXingWASM.prepareZXingModule({ overrides: { locateFile: () => 'zxing.wasm' } }); return ZXingWASM; }).catch(e => { reader = null; throw e; });
+async function readISBN(image) {
+  const z = await getReader(), r = await z.readBarcodes(image, { formats: ['EAN13'], tryHarder: true, maxNumberOfSymbols: 4 });
+  return r.map(x => x.text).find(t => /^97[89]\d{10}$/.test(t)) || (r.length ? 'other' : '');
+}
+async function scan() {
+  sheet(`<div class="bh" style="grid-template-columns:minmax(0,1fr) auto"><h2>Scan a barcode</h2><button data-do="close">Close</button></div><div class="cam"><video id="cv" playsinline muted autoplay></video><i></i></div><p id="cs" class="soft" role="status">Hold the barcode on the back cover inside the box.</p><button data-do="snap">Use a photo instead</button>`);
+  try {
+    const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } } });
+    if (!$('cv')) return st.getTracks().forEach(t => t.stop());
+    stopCamera(); camera = st; $('cv').srcObject = st; await $('cv').play().catch(() => {});
+    await getReader();
+  } catch (e) { if ($('cs')) $('cs').textContent = camera ? 'The scanner didn’t load. Check your connection and try again.' : 'Verso can’t use the camera. Allow it when your phone asks, or use a photo instead.'; return; }
+  const c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true });
+  while (camera && $('cv')) {
+    const v = $('cv');
+    if (v.videoWidth) {
+      c.width = v.videoWidth; c.height = v.videoHeight; x.drawImage(v, 0, 0);
+      const code = await readISBN(x.getImageData(0, 0, c.width, c.height)).catch(() => '');
+      if (!camera) return;
+      if (code === 'other') $('cs').textContent = 'That’s not a book barcode. Look for one starting with 978.';
+      else if (code) { stopCamera(); navigator.vibrate?.(40); $('sheet').close(); return findISBN(code); }
+    }
+    await new Promise(r => setTimeout(r, 180));
+  }
+}
+function snap() {
+  const f = document.createElement('input'); f.type = 'file'; f.accept = 'image/*';
+  f.onchange = async () => { if (!f.files[0]) return; const code = await readISBN(f.files[0]).catch(() => ''); if (/^97/.test(code)) { $('sheet').close(); findISBN(code); } else toast('No book barcode in that photo. Try a closer, sharper one.'); };
+  f.click();
+}
+async function findISBN(isbn) {
+  if (view !== 'add') go('add'); $('q').blur(); $('msg').textContent = 'Looking up ' + isbn + '…'; const me = ++round;
+  try {
+    const b = await byISBN(isbn); if (me !== round) return;
+    if (b) { hits = [b, ...hits.filter(h => bookKey(h) !== bookKey(b))].slice(0, 20); $('msg').textContent = ''; }
+    else $('msg').textContent = 'The catalogs don’t know that barcode, which is common for indie paperbacks. Search by title instead.';
+  } catch (e) { $('msg').textContent = 'The book catalogs didn’t answer. Try again in a minute.'; }
+  drawHits();
+}
+
+/* ---------- Share images ---------- */
+let shareFile = null;
+async function coverImage(b) { // fetched fresh so the picture is allowed on the image
+  if (!b.cover) return null;
+  try { const r = await fetch(b.cover.replace('400x600', '800x1200'), { cache: 'reload' }); if (!r.ok) return null; const u = URL.createObjectURL(await r.blob()), i = new Image(); i.src = u; await i.decode(); return i; } catch (e) { return null; }
+}
+function paintCover(x, i, b, cx, y, w, h) {
+  let W = w, H = h; if (i) { const k = Math.min(w / i.naturalWidth, h / i.naturalHeight); W = i.naturalWidth * k; H = i.naturalHeight * k; }
+  const l = cx - W / 2, t = y + (h - H) / 2; x.save(); x.shadowColor = '#02150ecc'; x.shadowBlur = 50; x.shadowOffsetY = 24; x.fillStyle = tint(b.title); x.beginPath(); x.roundRect(l, t, W, H, 14); x.fill(); x.restore();
+  x.save(); x.beginPath(); x.roundRect(l, t, W, H, 14); x.clip();
+  if (i) x.drawImage(i, l, t, W, H); else { x.fillStyle = '#0000002e'; x.fillRect(l, t, W * .05, H); x.fillStyle = '#fff'; x.textAlign = 'left'; text(x, b.title, l + W * .12, t + W * .2, W * .8, W * .11, 5, 'Gloock'); }
+  x.restore();
+}
+function text(x, s, l, y, w, size, max, font, weight = 400) { // wraps, and ends with … if it runs out of room
+  x.font = `${weight} ${size}px ${font}, serif`; const lines = []; let line = '';
+  for (const word of String(s).split(/\s+/)) { if (line && x.measureText(line + ' ' + word).width > w) { lines.push(line); line = word; } else line += (line ? ' ' : '') + word; }
+  lines.push(line); if (lines.length > max) { lines.length = max; let z = lines[max - 1]; while (z && x.measureText(z + '…').width > w) z = z.slice(0, -1); lines[max - 1] = z.trim() + '…'; }
+  lines.forEach((z, n) => x.fillText(z, l, y + n * size * 1.22)); return y + lines.length * size * 1.22;
+}
+function paintStars(x, v, cx, y, r) {
+  for (let n = 0; n < 5; n++) {
+    const p = new Path2D(), sx = cx + (n - 2) * r * 2.3; for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, q = k % 2 ? r * .42 : r; p[k ? 'lineTo' : 'moveTo'](sx + Math.cos(a) * q, y + Math.sin(a) * q); } p.closePath();
+    x.fillStyle = '#2a6b57'; x.fill(p); x.save(); x.clip(p); x.fillStyle = '#ffd27a'; x.fillRect(sx - r, y - r, 2 * r * Math.min(1, Math.max(0, v - n)), 2 * r); x.restore();
+  }
+}
+function paintPeppers(x, v, cx, y) {
+  const body = new Path2D('M8 8c-3 4-3 9 2 12 5-1 9-6 8-13-3-2-7-2-10 1z'), stem = new Path2D('M14 6c0-2 1-3 3-3');
+  for (let n = 0; n < v; n++) { x.save(); x.translate(cx + (n - (v - 1) / 2) * 62 - 30, y - 30); x.scale(2.5, 2.5); x.fillStyle = '#ff8468'; x.fill(body); x.strokeStyle = '#4fd6a0'; x.lineWidth = 2; x.lineCap = 'round'; x.stroke(stem); x.restore(); }
+}
+async function newCard() {
+  await Promise.all([document.fonts.load('40px Gloock'), document.fonts.load('600 40px Instrument')]);
+  const c = document.createElement('canvas'); c.width = 1080; c.height = 1920; const x = c.getContext('2d');
+  x.fillStyle = '#07382b'; x.fillRect(0, 0, 1080, 1920); x.fillStyle = '#042a20'; x.beginPath(); x.ellipse(540, 2240, 1250, 900, 0, 0, 7); x.fill(); x.textAlign = 'center'; return [c, x];
+}
+const foot = x => { x.textAlign = 'center'; x.fillStyle = '#a9cdbd'; x.font = '34px Gloock, serif'; x.fillText('Verso', 540, 1850); };
+async function bookCard(b, o) {
+  const [c, x] = await newCard(), i = await coverImage(b), rv = o.review && b.review, H = rv ? 700 : 880;
+  paintCover(x, i, b, 540, 170, rv ? 520 : 640, H); let y = 170 + H + 120; x.textAlign = 'center';
+  x.fillStyle = '#f3f6ee'; y = text(x, b.title, 540, y, 920, 74, 2, 'Gloock'); x.fillStyle = '#a9cdbd'; y = text(x, b.author, 540, y + 4, 900, 40, 1, 'Instrument', 500);
+  if (rated(b)) { paintStars(x, b.rating, 540, y + 50, 40); x.fillStyle = '#f3f6ee'; x.font = '64px Gloock, serif'; x.fillText(b.rating, 540, y + 165); y += 200; }
+  if (o.spice && b.spice) { paintPeppers(x, b.spice, 540, y + 24); y += 80; }
+  if (rv) { x.fillStyle = '#f3f6ee'; text(x, b.review.replace(/\s+/g, ' '), 540, y + 46, 860, 40, Math.max(2, Math.min(7, Math.floor((1770 - y) / 49))), 'Instrument'); }
+  foot(x); return c;
+}
+async function yearCard(y) {
+  const [c, x] = await newCard(), F = finishes(y), U = [...new Map(F.map(f => [f.id, f.b])).values()], R = U.filter(rated).sort((a, b) => b.rating - a.rating), pages = F.reduce((a, f) => a + f.b.pages, 0);
+  x.fillStyle = '#a9cdbd'; x.font = '52px Gloock, serif'; x.fillText('My ' + y + ' in books', 540, 190);
+  x.fillStyle = '#f3f6ee'; x.font = '300px Gloock, serif'; x.fillText(F.length, 540, 470); x.font = '600 46px Instrument, sans-serif'; x.fillText(F.length === 1 ? 'book finished' : 'books finished', 540, 550);
+  const top = (R.length ? R : U).slice(0, 3), pics = await Promise.all(top.map(coverImage)), w = 270, gap = 40, L = 540 - (top.length - 1) * (w + gap) / 2;
+  top.forEach((b, n) => { paintCover(x, pics[n], b, L + n * (w + gap), 660, w, 405); if (rated(b)) paintStars(x, b.rating, L + n * (w + gap), 1118, 19); });
+  const au = {}; U.forEach(b => b.author && (au[b.author] = (au[b.author] || 0) + 1)); const fav = Object.entries(au).sort((a, b) => b[1] - a[1])[0], mins = D.log.filter(l => l.d.startsWith(String(y))).reduce((a, l) => a + l.m, 0);
+  const facts = [pages && [pages.toLocaleString(), 'pages'], R.length && [(R.reduce((a, b) => a + b.rating, 0) / R.length).toFixed(2), 'average stars'], mins >= 60 && [Math.round(mins / 60), 'hours timed']].filter(Boolean);
+  facts.forEach(([n, t], k) => { const fx = 540 + (k - (facts.length - 1) / 2) * 320; x.fillStyle = '#f3f6ee'; x.font = '84px Gloock, serif'; x.fillText(n, fx, 1330); x.fillStyle = '#a9cdbd'; x.font = '500 34px Instrument, sans-serif'; x.fillText(t, fx, 1384); });
+  if (fav && fav[1] > 1) { x.fillStyle = '#a9cdbd'; x.font = '500 38px Instrument, sans-serif'; x.fillText('Most read author', 540, 1530); x.fillStyle = '#f3f6ee'; text(x, fav[0], 540, 1610, 900, 68, 1, 'Gloock'); }
+  foot(x); return c;
+}
+let shareOpts = { review: false, spice: true };
+async function shareSheet(kind, id) {
+  const b = kind === 'book' && D.books[id], can = b && [b.review && ['review', 'My review'], b.spice && ['spice', 'Spice']].filter(Boolean);
+  const html = img => `<div class="bh" style="grid-template-columns:minmax(0,1fr) auto"><h2>Share</h2><button data-do="close">Close</button></div><div class="card">${img}</div>${can?.length ? `<div class="row chips" style="justify-content:center">${can.map(([k, t]) => `<button data-opt="${k}" aria-pressed="${shareOpts[k]}">${t}</button>`).join('')}</div>` : ''}<button class="go big" id="sh" disabled>Share image</button>`;
+  shareFile = null; sheet(html('<p class="soft">Making your image…</p>'));
+  const wire = () => $('sb').querySelectorAll('[data-opt]').forEach(o => o.onclick = () => { shareOpts[o.dataset.opt] = !shareOpts[o.dataset.opt]; shareSheet(kind, id); }); wire();
+  const c = b ? await bookCard(b, { ...shareOpts }) : await yearCard(id), blob = await new Promise(r => c.toBlob(r, 'image/png')); if (!$('sheet').open || !$('sh')) return;
+  shareFile = new File([blob], b ? 'book.png' : 'my-year-in-books.png', { type: 'image/png' }); const u = URL.createObjectURL(blob);
+  $('sb').querySelector('.card').innerHTML = `<img src="${u}" alt="Preview of your share image">`; const btn = $('sh'); btn.disabled = false;
+  btn.onclick = async () => {
+    if (navigator.canShare?.({ files: [shareFile] })) { try { await navigator.share({ files: [shareFile] }); } catch (e) { if (e.name !== 'AbortError') toast('Sharing didn’t work. Press and hold the image to save it.'); } }
+    else { const a = document.createElement('a'); a.href = u; a.download = shareFile.name; a.click(); }
+  };
+}

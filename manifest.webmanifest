@@ -1,0 +1,12 @@
+{
+  "name": "Verso",
+  "short_name": "Verso",
+  "description": "A private reading log that lives on your phone.",
+  "display": "standalone",
+  "background_color": "#07382b",
+  "theme_color": "#07382b",
+  "icons": [
+    { "src": "icon-180.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

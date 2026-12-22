@@ -1,0 +1,465 @@
+/* app.js: everything you see and tap. Books are saved only on this phone. */
+
+/* ---------- Saved data ---------- */
+const SAVE = 'verso', DAY = 864e5, WEEK = 7 * DAY, NEVER = 8e15;
+const ST = { reading: 'Reading', finished: 'Finished', owned: 'Owned, not started', want: 'Want to read', stopped: 'Did not finish' };
+const SRC = ['Audible', 'Kindle', 'Fable', 'Libby', 'Apple Books', 'Kobo', 'Spotify', 'Everand', 'Paper copy', 'Library copy'];
+const TAGS = ['Fantasy', 'Romantasy', 'Romance', 'Dark romance', 'Contemporary', 'Thriller', 'Horror', 'Holiday', 'Enemies to lovers', 'Slow burn', 'Found family', 'Fated mates', 'Forced proximity', 'Fake dating', 'Grumpy sunshine', 'Morally gray', 'Retelling', 'Novella'];
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const num = (v, lo, hi) => typeof v === 'number' && isFinite(v) ? Math.min(hi, Math.max(lo, v)) : null;
+const txt = (v, n) => String(v ?? '').slice(0, n);
+const date = v => /^\d{4}-\d\d-\d\d$/.test(v) ? v : '';
+const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+const newId = () => 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
+// Wording that differs between iPhone and Android
+const ANDROID = /Android/i.test(navigator.userAgent), BROWSER = ANDROID ? 'Chrome' : 'Safari';
+
+// The import guide: one short step per screen. "show" is a drawing of what to look for.
+const GOODREADS = 'https://www.goodreads.com/review/import';
+const EXPORT_STEP = { h: 'Tap Export Library', p: 'Sign in the way you normally do, then tap this button near the top of the page:', show: '<span class="fake">Export Library</span>', more: ANDROID ? 'Don’t see it? Tap the three dots in Chrome, then Desktop site.' : 'Don’t see it? Tap the menu beside Safari’s address bar, then Request Desktop Website.' };
+const WAIT = 'It can take a few minutes if you have a lot of books. If nothing appears, refresh the page.';
+const GUIDE = {
+  phone: [
+    { h: 'Copy the Goodreads link', p: 'Then open ' + BROWSER + ', tap the address bar, paste, and go.', btn: ['copy', 'Copy the link'], more: 'Paste it, don’t search for it. Otherwise the Goodreads app may open, and it can’t export.' },
+    EXPORT_STEP,
+    { h: 'Tap the link that appears', p: 'Wait for a dated link like this one. Tap it, then tap Download.', show: '<span class="fake flink">Your export from today</span>', more: WAIT },
+    { h: 'Pick the file', p: 'Look in Downloads for this file. That’s the last step.', show: '<span class="fake">goodreads_library_export.csv</span>', btn: ['import', 'Choose the file'] }
+  ],
+  computer: [
+    { h: 'Open Goodreads on the computer', p: 'Type this address into the browser and sign in:', show: '<span class="fake">goodreads.com/review/import</span>' },
+    { h: 'Click Export Library', p: 'Wait for a dated link to appear, then click it to download the file.', show: '<span class="fake">Export Library</span> <span class="fake flink">Your export from today</span>', more: WAIT },
+    { h: 'Send it to this phone', p: (ANDROID ? 'Email it to yourself or put it in Google Drive, then download it on this phone.' : 'On a Mac, right-click the file, choose Share, then AirDrop. Or email it to yourself. On the phone, save it to Files.'), show: '<span class="fake">goodreads_library_export.csv</span>' },
+    { h: 'Pick the file', p: 'Choose it from wherever you saved it. That’s the last step.', btn: ['import', 'Choose the file'] }
+  ]
+};
+
+// Makes sure any book, even from a backup file, has safe and complete fields
+function tidy(b) {
+  return {
+    title: txt(b.title, 200), author: txt(b.author, 200), series: txt(b.series, 120), no: txt(b.no, 6), year: txt(b.year, 6), pages: num(+b.pages, 0, 20000) || 0,
+    cover: /^https:\/\//.test(b.cover) ? b.cover : '', status: ST[b.status] ? b.status : 'want', source: txt(b.source, 40),
+    rating: num(b.rating, 0, 5), spice: num(b.spice, 0, 5), tags: (Array.isArray(b.tags) ? b.tags : []).map(t => txt(t, 30)).slice(0, 40),
+    review: txt(b.review, 8000), quotes: (Array.isArray(b.quotes) ? b.quotes : []).map(q => txt(q, 1500)).slice(0, 200), dnf: txt(b.dnf, 300),
+    progress: num(+b.progress, 0, 100) || 0, started: date(b.started), finished: date(b.finished), reads: (Array.isArray(b.reads) ? b.reads : []).filter(date),
+    added: +b.added || Date.now(), touched: +b.touched || Date.now(), snooze: +b.snooze || 0, looked: +b.looked || 0,
+    release: date(b.release), moods: (Array.isArray(b.moods) ? b.moods : []).filter(m => typeof m === 'string' && m in MOODS), v: +b.v || 0
+  };
+}
+const blank = () => ({ name: '', goals: {}, books: {}, series: {}, snooze: 0, backedUp: 0, changes: 0, guide: null, log: [], days: [], session: null });
+function clean(d) {
+  const o = blank();
+  o.name = txt(d.name, 30); o.snooze = +d.snooze || 0; o.backedUp = +d.backedUp || 0; o.changes = +d.changes || 0;
+  if (GUIDE[d.guide?.path]) o.guide = { path: d.guide.path, step: num(+d.guide.step, 0, GUIDE[d.guide.path].length - 1) || 0 };
+  for (const [y, g] of Object.entries(d.goals || {})) if (/^\d{4}$/.test(y) && +g > 0) o.goals[y] = Math.round(+g);
+  for (const [id, b] of Object.entries(d.books || {})) if (b?.title && /^b[a-z0-9]+$/.test(id)) o.books[id] = tidy(b);
+  if (Array.isArray(d.log)) o.log = d.log.filter(x => x && date(x.d) && +x.m > 0).map(x => ({ id: txt(x.id, 40), t: +x.t || 0, d: x.d, m: +x.m, p: num(+x.p, 0, 100) || 0, q: num(+x.q, 0, 100) || 0 }));
+  if (Array.isArray(d.days)) o.days = [...new Set(d.days.filter(date))];
+  if (o.books[d.session?.id] && +d.session.start > 0) o.session = { id: d.session.id, start: +d.session.start };
+  for (const [k, s] of Object.entries(d.series || {})) if (Array.isArray(s?.books)) o.series[k] = { at: +s.at || 0, books: s.books.map(b => ({ title: txt(b.title, 200), author: txt(b.author, 200), series: txt(b.series, 120), no: txt(b.no, 6), year: txt(b.year, 6), pages: num(+b.pages, 0, 20000) || 0, cover: /^https:\/\//.test(b.cover) ? b.cover : '' })) };
+  return o;
+}
+let D = blank(), broken = false;
+try { const raw = localStorage.getItem(SAVE); if (raw) D = clean(JSON.parse(raw)); } catch (e) { broken = true; }
+function store() {
+  if (broken) return;
+  try { localStorage.setItem(SAVE, JSON.stringify(D)); } catch (e) { toast('This phone would not save that change. Make a backup from Settings.'); }
+}
+navigator.storage?.persist?.().catch(() => {});
+addEventListener('storage', e => { if (e.key === SAVE && e.newValue) { D = clean(JSON.parse(e.newValue)); draw(); } });
+
+/* ---------- Changing books ---------- */
+const all = () => Object.entries(D.books);
+const same = h => all().find(([, b]) => bookKey(b) === bookKey(h));
+const rated = b => typeof b.rating === 'number';
+
+function save(id, patch, note) {
+  const old = D.books[id]; if (!old) return;
+  const b = { ...old, ...patch, touched: Date.now() };
+  if (patch.status && patch.status !== old.status) {
+    b.snooze = 0;
+    if (b.status === 'reading') { b.started = b.started && old.status !== 'finished' ? b.started : today(); if (old.status === 'finished') { if (old.finished) b.reads = [...old.reads, old.finished]; b.finished = ''; b.progress = 0; } }
+    if (b.status === 'finished') { b.finished = b.finished || today(); b.progress = 100; }
+  }
+  if ((patch.progress != null && patch.progress !== old.progress) || (patch.status === 'finished' && old.status === 'reading')) markDay();
+  if (b.status !== 'reading' && D.session?.id === id) D.session = null;
+  D.books[id] = b; D.changes++; store(); draw();
+  if (note) toast(note, 'Undo', () => { D.books[id] = old; store(); draw(); if (cur === id) fill(); });
+}
+function add(h, status) {
+  const had = same(h); if (had) return had[0];
+  const id = newId();
+  D.books[id] = tidy({ ...h, status, started: status === 'reading' ? today() : '', progress: status === 'finished' ? 100 : 0 });
+  D.changes++; store(); draw(); backfill(); return id;
+}
+
+let tt;
+function toast(t, btn, fn) {
+  const e = $('toast'), open = [...document.querySelectorAll('dialog[open]')].pop(); (open || document.body).append(e);
+  e.firstElementChild.textContent = t; const x = e.lastElementChild; x.hidden = !btn; x.textContent = btn || '';
+  x.onclick = () => { e.hidden = true; fn?.(); };
+  e.hidden = false; clearTimeout(tt); tt = setTimeout(() => e.hidden = true, 6000);
+}
+
+/* ---------- Small pieces used on every screen ---------- */
+const GREENS = ['#1c7a5c', '#9c4a3c', '#2f6f7e', '#7a5a1c', '#5a4a7e', '#b0596b', '#3f6b2f'];
+const tint = t => GREENS[[...String(t)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % GREENS.length];
+const art = b => `<span>${esc(b.title)}</span>${b.cover ? `<img src="${esc(b.cover)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}`;
+const coverBtn = (id, b) => `<button class="cover" data-open="${esc(id)}" style="background:${tint(b.title)}" aria-label="${esc(b.title)}">${art(b)}</button>`;
+const coverPic = b => `<span class="cover" style="background:${tint(b.title)}" aria-hidden="true">${art(b)}</span>`;
+addEventListener('error', e => { if (e.target.tagName === 'IMG') e.target.remove(); }, true); // missing cover: show the drawn one
+const stars = b => `<span class="st" style="--p:${(b.rating || 0) * 20}%" role="img" aria-label="${rated(b) ? b.rating + ' stars' : 'Not rated'}">★★★★★</span>`;
+const opts = (o, v) => Object.entries(o).map(([k, t]) => `<option value="${esc(k)}"${k === String(v) ? ' selected' : ''}>${esc(t)}</option>`).join('');
+const srcOpts = v => opts({ '': 'Choose', ...Object.fromEntries([...new Set([...SRC, ...all().map(([, b]) => b.source).filter(Boolean)])].map(s => [s, s])), '+other': 'Somewhere else' }, v || '');
+const by = b => [b.author, b.series && b.series + (b.no ? ' ' + b.no : '')].filter(Boolean).join(', ');
+const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+const statusBtns = '<button data-a="reading">Reading</button><button data-a="finished">Finished</button><button data-a="owned">Own it</button><button data-a="want">Want it</button>';
+
+// Every time a book was finished, including rereads
+const finishes = y => all().flatMap(([id, b]) => [...b.reads, b.status === 'finished' ? b.finished : ''].filter(d => d.startsWith(String(y))).map(d => ({ id, b, d })));
+
+/* ---------- Series ---------- */
+function seriesList() {
+  const g = new Map();
+  for (const [id, b] of all()) if (b.series) { const k = squash(b.series); if (!g.has(k)) g.set(k, { k, name: b.series, mine: [] }); g.get(k).mine.push([id, b]); }
+  return [...g.values()].map(s => {
+    const list = D.series[s.k]?.books || [];
+    const own = h => s.mine.find(([, b]) => (h.no && b.no === h.no) || bookKey(b) === bookKey(h));
+    const steps = list.map(h => ({ h, own: own(h) })), done = list.length ? steps.filter(x => x.own?.[1].status === 'finished').length : s.mine.filter(([, b]) => b.status === 'finished').length;
+    return { ...s, steps, done, next: steps.find(x => !x.own || !['finished', 'reading', 'stopped'].includes(x.own[1].status)) };
+  }).sort((a, b) => Math.max(...b.mine.map(m => m[1].touched)) - Math.max(...a.mine.map(m => m[1].touched)));
+}
+const nextRow = s => { const n = s.next, b = n.own?.[1] || n.h; return `<div class="next" data-k="${esc(s.k)}">${n.own ? coverBtn(n.own[0], b) : coverPic(b)}<div><b>${esc(b.title)}</b><br><span class="soft small">Next in ${esc(s.name)}</span></div>${n.own ? `<button data-start="${esc(n.own[0])}">Start</button>` : '<button data-wantnext>Want it</button>'}</div>`; };
+
+/* Quietly fills in missing covers and series lists, one at a time so the free catalogs are not flooded */
+let filling = false;
+async function backfill() {
+  if (filling || !navigator.onLine) return; filling = true;
+  try {
+    for (;;) {
+      const job = all().find(([, b]) => b.v < 2 || ((!b.cover || !b.pages || waiting(b)) && Date.now() - b.looked > 14 * DAY)), ser = !job && seriesList().find(s => Date.now() - (D.series[s.k]?.at || 0) > 30 * DAY);
+      if (job) {
+        const [id, b] = job, h = await lookUp(b), now = D.books[id];
+        if (now) { D.books[id] = { ...now, looked: Date.now(), v: 2, moods: h?.moods?.length ? h.moods : now.moods, release: h?.release || now.release, cover: now.cover || h?.cover || '', pages: now.pages || h?.pages || 0, series: now.series || h?.series || '', no: now.no || (now.series ? '' : h?.no) || '', year: now.year || String(h?.year || '') }; }
+      } else if (ser) {
+        const list = await seriesBooks(ser.name).catch(() => null);
+        D.series[ser.k] = { at: list ? Date.now() : Date.now() - 29 * DAY, books: list || D.series[ser.k]?.books || [] };
+      } else break;
+      store(); draw(); await new Promise(r => setTimeout(r, 3500));
+    }
+  } finally { filling = false; }
+}
+
+/* ---------- Screens ---------- */
+let view = 'home', tab = 'all', hits = [], cur = null, year = new Date().getFullYear();
+function go(v) {
+  view = v; for (const s of document.querySelectorAll('.view')) s.hidden = s.id !== 'v-' + v;
+  for (const b of $('nav').children) b.toggleAttribute('aria-current', b.dataset.v === v);
+  scrollTo(0, 0); draw(); if (v === 'add' && !hits.length) $('q').focus();
+}
+$('nav').onclick = e => { const b = e.target.closest('[data-v]'); if (b) go(b.dataset.v); };
+function draw() {
+  if (document.activeElement?.matches?.('#home input[type=range]') && sliding) return; // never redraw under a moving finger
+  ({ home: drawHome, library: drawLibrary, add: drawHits, year: drawYear })[view]();
+}
+let sliding = false;
+
+function drawHome() {
+  const h = new Date().getHours(), part = h < 5 ? 'Up late' : h < 12 ? 'Morning' : h < 18 ? 'Afternoon' : 'Evening';
+  $('hello').textContent = D.name ? part + ', ' + D.name : 'Verso';
+  const B = all(), now = B.filter(([, b]) => b.status === 'reading').sort((a, b) => b[1].touched - a[1].touched), Y = new Date().getFullYear(), done = finishes(Y).length, goal = D.goals[Y];
+  const install = !isPhone || installed || skipInstall ? '' : `<div class="panel empty"><h2>Put Verso on your Home Screen</h2>${ANDROID
+    ? (installEvent ? '<p>It opens like any other app and works offline.</p><button class="go" data-do="install">Install Verso</button>' : '<p>Tap the three dots in Chrome, then <b>Add to Home screen</b>. It opens like any other app and works offline.</p>')
+    : '<p>Tap the Share button in Safari, then <b>Add to Home Screen</b>. Open it from the new icon and add your books there.</p><p class="soft small">Books added here in Safari stay in Safari. They won’t show up in the app.</p>'}<button class="link" data-do="skip">${ANDROID ? 'Not now' : 'Just look around'}</button></div>`;
+  const reading = now.length ? now.map(([id, b]) => `<article class="now" data-id="${esc(id)}">${coverBtn(id, b)}<div><h2>${esc(b.title)}</h2><p class="soft">${esc(by(b))}</p><p class="pct">${b.progress}%</p><input type="range" min="0" max="100" value="${b.progress}" data-prog aria-label="Progress in ${esc(b.title)}">${forecast(id, b) ? `<p class="soft small" style="margin:-4px 0 10px">${forecast(id, b)}</p>` : ''}<div class="row">${D.session?.id === id ? '<button class="go" data-do="stop">Stop <span class="clock">' + clockText() + '</span></button>' : `<button class="go" data-timer="${esc(id)}">Start timer</button>`}<button data-done>Finished</button></div></div></article>`).join('')
+    : `<div class="panel empty"><h2>${B.length ? 'Nothing open right now' : 'Start with the book you’re reading'}</h2>${B.length ? '' : '<p class="soft">Search for it by title or author, or bring your history over from Goodreads.</p>'}<div class="row"><button class="go" data-do="add">${B.length ? 'Add a book' : 'Find a book'}</button>${B.length ? '' : '<button data-do="guide">Bring in my Goodreads</button>'}</div></div>`;
+  const toStart = B.filter(([, b]) => (b.status === 'owned' || b.status === 'want') && !waiting(b)), nexts = seriesList().filter(s => s.next && s.done).slice(0, 3);
+  $('home').innerHTML = install + (broken ? '<div class="nudge"><p>Your saved books couldn’t be read, so Verso is not saving over them. Close the app and open it again.</p></div>' : '') + (install && !B.length ? '' : reading) + (D.guide ? `<div class="nudge"><p>You’re on step ${D.guide.step + 1} of ${GUIDE[D.guide.path].length} of bringing in your Goodreads.</p><div class="row"><button class="go" data-do="guide">Pick up where I left off</button><button class="link" data-do="unguide">Never mind</button></div></div>` : '') + nudges(B)
+    + (B.length ? streakBlock() + comingSoon(B) : '')
+    + (B.length ? `<section class="block"><h2>${Y} goal</h2><div class="panel goal">${goal ? `<p><b>${done}</b> of ${plural(goal, 'book')}</p><div class="bar"><i style="width:${Math.min(100, done / goal * 100)}%"></i></div><p class="soft">${pace(done, goal)}</p>` : `<p>${done ? 'You’ve finished ' + plural(done, 'book') + ' this year.' : 'How many books do you want to read this year?'}</p>`}<div><button data-do="goal">${goal ? 'Change goal' : 'Set a goal'}</button></div></div></section>` : '')
+    + (nexts.length ? `<section class="block"><h2>Next in your series</h2><div style="display:grid;gap:14px">${nexts.map(nextRow).join('')}</div></section>` : '')
+    + (toStart.length ? `<section class="block"><h2>Waiting on your shelf</h2><div class="strip">${toStart.slice(0, 15).map(([id, b]) => coverBtn(id, b)).join('')}</div><button class="go" data-do="pick">Pick my next read</button></section>` : '');
+}
+function pace(done, goal) {
+  if (done >= goal) return done > goal ? plural(done - goal, 'book') + ' past your goal.' : 'Goal reached.';
+  const d = new Date(), start = new Date(d.getFullYear(), 0, 1), end = new Date(d.getFullYear() + 1, 0, 1), gap = done - Math.floor(goal * (d - start) / (end - start));
+  return gap > 0 ? plural(gap, 'book') + ' ahead of pace.' : gap < 0 ? plural(goal - done, 'book') + ' to go.' : 'Right on pace.';
+}
+
+/* Check-ins: a week without news, a finished book with no rating, an old backup */
+function nudges(B) {
+  const now = Date.now(), L = [], ago = t => Math.floor((now - t) / DAY);
+  for (const [id, b] of B) {
+    if (b.status === 'reading' && now - b.touched >= WEEK) L.push(`<div class="nudge" data-id="${esc(id)}"><p>It’s been ${ago(b.touched)} days. Still reading <b>${esc(b.title)}</b>?</p><div class="row"><button class="go" data-n="still">Still reading</button><button data-n="finished">Finished</button><button data-n="stopped">Stopped</button></div></div>`);
+    if (b.status === 'finished' && !rated(b) && now > b.snooze) L.push(`<div class="nudge" data-id="${esc(id)}"><p>You finished <b>${esc(b.title)}</b> but haven’t rated it.</p><div class="row"><button class="go" data-n="rate">Rate it</button><button class="link" data-n="later">Ask me next week</button></div></div>`);
+  }
+  for (const [id, b] of B) if (b.release && !waiting(b) && ['want', 'owned'].includes(b.status)) L.unshift(`<div class="nudge" data-id="${esc(id)}"><p><b>${esc(b.title)}</b> is out${daysTo(b.release) ? '' : ' today'}.</p><div class="row"><button class="go" data-n="reading">Start it</button><button data-n="own">I have it</button><button class="link" data-n="seen">Not yet</button></div></div>`);
+  const last = Math.max(0, ...B.map(([, b]) => b.touched));
+  if (B.length && !B.some(([, b]) => b.status === 'reading') && now - last >= WEEK && now > D.snooze) L.push(`<div class="nudge"><p>No updates in ${ago(last)} days. Reading anything new?</p><div class="row"><button class="go" data-do="add">Add a book</button><button class="link" data-n="quiet">Ask me next week</button></div></div>`);
+  if (B.length >= 5 && D.changes >= 10 && now - D.backedUp > 30 * DAY && now > D.snooze) L.push(`<div class="nudge"><p>Your books live only on this phone. Save a backup copy?</p><div class="row"><button class="go" data-do="backup">Back up now</button><button class="link" data-n="quiet">Ask me next week</button></div></div>`);
+  return L.slice(0, 3).join('') + (L.length > 3 ? `<p class="soft small" style="margin-top:10px">${L.length - 3} more after these.</p>` : '');
+}
+
+function drawLibrary() {
+  const B = all(), n = s => B.filter(([, b]) => b.status === s).length, S = seriesList(), f = document.activeElement?.id;
+  $('tabs').innerHTML = [['all', 'All ' + B.length], ['series', 'Series ' + S.length], ...Object.entries(ST).map(([k, t]) => [k, t + ' ' + n(k)])].map(([k, t]) => `<button id="t-${k}" data-tab="${k}" aria-pressed="${tab === k}">${t}</button>`).join('');
+  if (f?.startsWith('t-')) $(f)?.focus({ preventScroll: true });
+  $('tools').hidden = tab === 'series' || !B.length;
+  if (tab === 'series') {
+    $('list').innerHTML = S.map(s => `<article class="ser"><h2>${esc(s.name)}</h2>${s.steps.length ? `<p class="soft">${s.done} of ${s.steps.length} read</p><div class="dots">${s.steps.map(x => `<i class="${x.own?.[1].status === 'finished' ? 'r' : x.own?.[1].status === 'reading' ? 'n' : ''}"></i>`).join('')}</div>` : `<p class="soft">${s.done} read, ${s.mine.length} in your library</p>`}${s.next ? nextRow(s) + `<div><button data-allread="${esc(s.k)}">I’ve read them all</button></div>` : ''}<div class="strip" style="padding-bottom:6px">${s.mine.sort((a, b) => a[1].no - b[1].no).map(([id, b]) => coverBtn(id, b)).join('')}</div></article>`).join('') || '<p class="soft">Add a book that’s part of a series and it shows up here with what’s next.</p>';
+    return;
+  }
+  const sv = $('src').value; $('src').innerHTML = opts({ '': 'Any source', ...Object.fromEntries([...new Set(B.map(([, b]) => b.source).filter(Boolean))].sort().map(s => [s, s])) }, sv);
+  const q = squash($('flt').value), so = $('sort').value;
+  const rows = B.filter(([, b]) => (tab === 'all' || b.status === tab) && (!$('src').value || b.source === $('src').value) && (!q || squash([b.title, b.author, b.series, b.tags.join(' '), b.review].join(' ')).includes(q)))
+    .sort(([, a], [, b]) => so === 'rating' ? (b.rating ?? -1) - (a.rating ?? -1) : so === 'title' ? a.title.localeCompare(b.title) : so === 'author' ? a.author.localeCompare(b.author) : b.touched - a.touched);
+  $('list').innerHTML = rows.length ? `<div class="grid">${rows.map(([id, b]) => `<div class="cell">${coverBtn(id, b)}<p>${esc(b.title)}</p>${rated(b) ? stars(b) + ' <small>' + b.rating + '</small>' : `<small>${ST[b.status]}</small>`}</div>`).join('')}</div>`
+    : `<div class="panel empty"><p>${B.length ? 'No books match.' : 'Your library is empty.'}</p>${B.length ? '' : '<button class="go" data-do="add">Find a book</button>'}</div>`;
+}
+$('tabs').onclick = e => { const t = e.target.closest('[data-tab]'); if (t) { tab = t.dataset.tab; draw(); } };
+$('flt').oninput = $('src').onchange = $('sort').onchange = () => draw();
+
+function drawYear() {
+  const Y = new Date().getFullYear(), years = [...new Set([Y, ...all().flatMap(([, b]) => [...b.reads, b.finished].filter(Boolean).map(d => +d.slice(0, 4)))])].sort((a, b) => b - a);
+  if (!years.includes(year)) year = Y;
+  $('yr').innerHTML = opts(Object.fromEntries(years.map(y => ['y' + y, y])), 'y' + year);
+  const F = finishes(year), uniq = [...new Map(F.map(f => [f.id, f])).values()], pages = F.reduce((a, f) => a + f.b.pages, 0), R = uniq.filter(f => rated(f.b));
+  if (!F.length) { $('year').innerHTML = `<div class="panel empty"><h2>No finished books in ${year} yet</h2><p class="soft">Mark a book finished and your stats start here. Books need a finish date to count.</p></div>`; return; }
+  const m = Array(12).fill(0); F.forEach(f => m[+f.d.slice(5, 7) - 1]++); const top = Math.max(...m);
+  const count = pick => { const c = {}; for (const f of uniq) for (const k of [].concat(pick(f.b)).filter(Boolean)) c[k] = (c[k] || 0) + 1; return Object.entries(c).sort((a, b) => b[1] - a[1]).slice(0, 5); };
+  const bars = (t, L) => L.length ? `<section class="block"><h2>${t}</h2>${L.map(([k, v]) => `<div class="hb"><span>${esc(k)}</span><span>${v}</span><div class="bar"><i style="width:${v / L[0][1] * 100}%"></i></div></div>`).join('')}</section>` : '';
+  const best = [...R].sort((a, b) => b.b.rating - a.b.rating).slice(0, 6), sp = uniq.filter(f => f.b.spice != null), dnf = all().filter(([, b]) => b.status === 'stopped').length;
+  const mins = D.log.filter(l => l.d.startsWith(String(year))).reduce((a, l) => a + l.m, 0);
+  $('year').innerHTML = `<div class="panel figs"><div><b>${F.length}</b><span class="soft">${F.length === 1 ? 'book' : 'books'}</span></div><div><b>${pages.toLocaleString()}</b><span class="soft">pages</span></div><div><b>${R.length ? (R.reduce((a, f) => a + f.b.rating, 0) / R.length).toFixed(2) : '–'}</b><span class="soft">avg stars</span></div></div>
+  <button class="go big" data-do="shareyear" style="margin-top:14px">Share my year</button>
+  <section class="block"><h2>By month</h2><div class="months">${m.map((v, i) => `<div>${v || ''}<i style="height:${v / top * 80}px"></i><span class="soft">${'JFMAMJJASOND'[i]}</span></div>`).join('')}</div></section>
+  ${best.length ? `<section class="block"><h2>Top rated</h2><div class="strip">${best.map(f => `<div class="cell">${coverBtn(f.id, f.b)}${stars(f.b)} <small>${f.b.rating}</small></div>`).join('')}</div></section>` : ''}
+  ${bars('Favorite authors', count(b => b.author))}${bars('Most used tags', count(b => b.tags))}${bars('Where you read', count(b => b.source))}
+  <section class="block soft">${[sp.length ? 'Average spice ' + (sp.reduce((a, f) => a + f.b.spice, 0) / sp.length).toFixed(1) + ' of 5.' : '', F.length > uniq.length ? plural(F.length - uniq.length, 'reread') + '.' : '', dnf ? plural(dnf, 'book') + ' in Did not finish, all time.' : '', mins ? hm(mins) + ' timed.' : ''].filter(Boolean).join(' ')}</section>`;
+}
+$('yr').onchange = e => { year = +e.target.value.slice(1); draw(); };
+
+/* ---------- Taps shared by all screens ---------- */
+document.addEventListener('click', e => {
+  const t = e.target.closest('button'); if (!t) return;
+  const d = t.dataset, id = t.closest('[data-id]')?.dataset.id;
+  if (d.open) return openBook(d.open);
+  if (d.start) return save(d.start, { status: 'reading' }, 'Enjoy it.');
+  if ('done' in d && id) { save(id, { status: 'finished' }); return openBook(id); }
+  if ('wantnext' in d) { const s = seriesList().find(s => s.k === t.closest('[data-k]').dataset.k); if (s?.next) { add({ ...s.next.h, cover: '' }, 'want'); toast('Added ' + s.next.h.title + '.'); } return; }
+  if (d.n === 'still') save(id, {}, 'Noted.');
+  if (d.n === 'finished') { save(id, { status: 'finished' }); openBook(id); }
+  if (d.n === 'stopped') { save(id, { status: 'stopped' }); openBook(id); }
+  if (d.n === 'reading') save(id, { status: 'reading', release: '' }, 'Enjoy it.');
+  if (d.n === 'own') save(id, { status: 'owned', release: '' }, 'Moved to Owned.');
+  if (d.n === 'seen') save(id, { release: '' });
+  if (d.n === 'rate') openBook(id);
+  if (d.n === 'later') { D.books[id].snooze = Date.now() + WEEK; store(); draw(); }
+  if (d.n === 'quiet') { D.snooze = Date.now() + WEEK; store(); draw(); }
+  if (d.path) { D.guide = { path: d.path, step: 0 }; store(); draw(); return guide(); }
+  if (d.allread) return readAll(d.allread);
+  if (d.timer) return startTimer(d.timer);
+  if ('mood' in d) return pickMood(d.mood);
+  if (d.do) ({ add: () => { $('sheet').close(); go('add'); }, settings, goal: goalSheet, pick, backup, install: async () => { const e = installEvent; installEvent = null; e?.prompt(); if ((await e?.userChoice)?.outcome === 'accepted') skipInstall = true; draw(); }, scan, snap, stop: stopTimer, shareyear: () => shareSheet('year', year), sharebook: () => { const id = cur; $('dlg').close(); shareSheet('book', id); }, skip: () => { skipInstall = true; draw(); }, close: () => $('sheet').close(), restore: () => choose(restore), import: () => choose(importCSV), guide, unpath: () => { D.guide = null; store(); draw(); guide(); }, unguide: () => { D.guide = null; store(); draw(); }, back: () => step(-1), next: () => step(1), copy: copyLink, seeall: () => { $('sheet').close(); tab = 'all'; go('library'); } })[d.do]();
+});
+$('home').addEventListener('input', e => { if ('prog' in e.target.dataset) { sliding = true; e.target.closest('.now').querySelector('.pct').textContent = e.target.value + '%'; } });
+$('home').addEventListener('change', e => { if ('prog' in e.target.dataset) { sliding = false; e.target.blur(); save(e.target.closest('.now').dataset.id, { progress: +e.target.value }); } });
+
+/* ---------- One book ---------- */
+const PEPPER = '<svg viewBox="0 0 24 24"><path d="M8 8c-3 4-3 9 2 12 5-1 9-6 8-13-3-2-7-2-10 1z"/><path d="M14 6c0-2 1-3 3-3"/></svg>';
+function openBook(id) { if (!D.books[id]) return; cur = id; fill(); if (!$('dlg').open) $('dlg').showModal(); $('dlg').scrollTop = 0; $('dx').focus({ preventScroll: true }); }
+function rateUI(v) { $('rs').style.setProperty('--p', (v || 0) * 20 + '%'); $('rr').value = v || 0; $('rr').setAttribute('aria-valuetext', v == null ? 'Not rated' : v + ' stars'); $('rn').textContent = v == null ? 'Rate it' : v; $('rc').hidden = v == null; }
+function fill() {
+  const b = D.books[cur]; if (!b) return;
+  $('dc').innerHTML = coverPic(b); $('dt').textContent = b.title; $('da').textContent = [by(b), b.pages ? b.pages + ' pages' : ''].filter(Boolean).join(', ');
+  rateUI(b.rating); if (document.activeElement !== $('rv')) $('rv').value = b.review;
+  $('ds').innerHTML = opts(ST, b.status); $('dw').innerHTML = srcOpts(b.source); $('ol').hidden = true;
+  $('pl').hidden = b.status !== 'reading'; $('pg').value = b.progress; $('pn').textContent = b.progress + '%';
+  $('dnl').hidden = b.status !== 'stopped'; $('dn').value = b.dnf;
+  $('sp').innerHTML = [1, 2, 3, 4, 5].map(i => `<button data-sp="${i}" class="${b.spice >= i && b.spice ? 'on' : ''}" aria-label="Spice ${i}" aria-pressed="false">${PEPPER}</button>`).join('') + `<span class="soft">${b.spice == null ? '' : b.spice + ' of 5'}</span>`;
+  $('sp').querySelectorAll('button').forEach(x => x.removeAttribute('aria-pressed'));
+  const used = {}; all().forEach(([, x]) => x.tags.forEach(t => used[t] = (used[t] || 0) + 1));
+  $('tg').innerHTML = [...new Set([...b.tags, ...Object.keys(used).sort((x, y) => used[y] - used[x]), ...TAGS])].map(t => `<button data-t="${esc(t)}" aria-pressed="${b.tags.includes(t)}">${esc(t)}</button>`).join('');
+  $('qt').innerHTML = b.quotes.map((q, i) => `<blockquote>${esc(q)}<button class="link" data-q="${i}">Remove</button></blockquote>`).join('');
+  $('e-rel').value = b.release; $('d1').value = b.started; $('d2').value = b.finished;
+  $('rr2').innerHTML = (b.reads.length ? `<p class="soft">Also finished ${b.reads.map(d => new Date(d + 'T12:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })).join(', ')}</p>` : '') + (b.status === 'finished' ? '<button data-again>Read it again</button>' : '');
+  $('e-title').value = b.title; $('e-author').value = b.author; $('e-series').value = b.series; $('e-no').value = b.no; $('e-pages').value = b.pages || '';
+}
+const setR = v => { v = v == null ? null : Math.min(5, Math.max(0, Math.round(v * 4) / 4)); rateUI(v); save(cur, { rating: v }); }, nowR = () => D.books[cur].rating ?? 0;
+$('rr').oninput = e => rateUI(+e.target.value); $('rr').onchange = e => setR(+e.target.value);
+$('rm').onclick = () => setR(nowR() - .25); $('rp').onclick = () => setR(nowR() + .25); $('rc').onclick = () => setR(null);
+let rt; const flush = () => { clearTimeout(rt); const b = D.books[cur]; if (b && b.review !== $('rv').value) save(cur, { review: $('rv').value }); };
+$('rv').oninput = () => { clearTimeout(rt); rt = setTimeout(flush, 600); }; $('rv').onblur = flush;
+addEventListener('pagehide', flush); document.addEventListener('visibilitychange', () => { flush(); if (!document.hidden) { draw(); backfill(); } });
+$('ds').onchange = e => { flush(); save(cur, { status: e.target.value }); fill(); };
+$('dw').onchange = e => { if (e.target.value === '+other') { $('ol').hidden = false; $('ow').value = ''; $('ow').focus(); } else { $('ol').hidden = true; save(cur, { source: e.target.value }); } };
+$('ow').onchange = e => { const v = e.target.value.trim(); if (v) { save(cur, { source: v }); fill(); } };
+$('pg').oninput = e => $('pn').textContent = e.target.value + '%'; $('pg').onchange = e => save(cur, { progress: +e.target.value });
+$('dn').onchange = e => save(cur, { dnf: e.target.value.trim() });
+$('sp').onclick = e => { const i = +e.target.closest('[data-sp]')?.dataset.sp; if (i) { const s = D.books[cur].spice; save(cur, { spice: s === i ? (i === 1 ? 0 : null) : i }); fill(); } }; // tap 1 twice for "none"
+$('tg').onclick = e => { const t = e.target.closest('[data-t]')?.dataset.t; if (t) { const g = D.books[cur].tags; save(cur, { tags: g.includes(t) ? g.filter(x => x !== t) : [...g, t] }); fill(); } };
+$('tf').onsubmit = e => { e.preventDefault(); const t = $('tn').value.trim(), g = D.books[cur].tags; if (t && !g.includes(t)) save(cur, { tags: [...g, t] }); $('tn').value = ''; fill(); };
+$('qf').onsubmit = e => { e.preventDefault(); const q = $('qn').value.trim(); if (q) save(cur, { quotes: [...D.books[cur].quotes, q] }); $('qn').value = ''; fill(); };
+$('qt').onclick = e => { const i = e.target.closest('[data-q]')?.dataset.q; if (i != null) { save(cur, { quotes: D.books[cur].quotes.filter((_, n) => n !== +i) }, 'Quote removed.'); fill(); } };
+$('d1').onchange = e => save(cur, { started: date(e.target.value) }); $('d2').onchange = e => save(cur, { finished: date(e.target.value) });
+$('rr2').onclick = e => { if (e.target.closest('[data-again]')) { flush(); save(cur, { status: 'reading' }, 'Started a reread.'); fill(); } };
+for (const [id, f] of [['e-title', 'title'], ['e-author', 'author'], ['e-series', 'series'], ['e-no', 'no'], ['e-pages', 'pages']]) $(id).onchange = e => {
+  const v = e.target.value.trim(); if (f === 'title' && !v) return fill();
+  save(cur, { [f]: f === 'pages' ? Math.max(0, parseInt(v) || 0) : v, looked: 0 }); fill(); backfill();
+};
+$('e-rel').onchange = e => save(cur, { release: date(e.target.value) });
+$('dx').onclick = () => $('dlg').close();
+$('dlg').onclose = () => { flush(); if ($('qn').value.trim() && D.books[cur]) save(cur, { quotes: [...D.books[cur].quotes, $('qn').value.trim()] }); $('qn').value = ''; cur = null; document.body.append($('toast')); };
+$('sheet').onclose = () => { if ($('sheet').open) return; stopCamera(); // reopened already? leave it alone
+  $('sb').innerHTML = ''; document.body.append($('toast')); };
+$('del').onclick = () => { flush(); const id = cur, b = D.books[id]; $('dlg').close(); delete D.books[id]; if (D.session?.id === id) D.session = null; store(); draw(); toast('Removed ' + b.title + '.', 'Undo', () => { D.books[id] = b; store(); draw(); }); };
+for (const d of [$('dlg'), $('sheet')]) d.addEventListener('click', e => { if (e.target === d) d.close(); });
+
+/* ---------- Adding books ---------- */
+let round = 0;
+$('ff').onsubmit = async e => {
+  e.preventDefault(); const q = $('q').value.trim(); if (!q) return; $('q').blur();
+  const isbn = q.replace(/[\s-]/g, ''); if (/^(97[89]\d{10}|\d{9}[\dxX])$/.test(isbn)) return findISBN(isbn);
+  const me = ++round; hits = []; drawHits(); $('msg').textContent = 'Searching…';
+  try {
+    const r = await searchBooks(q); if (me !== round) return; hits = r;
+    $('msg').textContent = r.length ? '' : 'No match for “' + q + '”. Check the spelling, or type it in yourself.';
+  } catch (x) { if (me === round) $('msg').textContent = navigator.onLine ? 'The book catalogs didn’t answer. Try again in a minute.' : 'You’re offline. Search works again once you’re connected.'; }
+  drawHits();
+};
+function drawHits() {
+  $('hits').innerHTML = hits.map((h, i) => { const s = same(h); return `<div class="hit" data-i="${i}">${s ? coverBtn(s[0], s[1]) : coverPic(h)}<div><b>${esc(h.title)}</b><br><span class="soft">${esc([by(h), h.release ? '' : h.year].filter(Boolean).join(', '))}</span>${h.release ? `<br><span class="small">Out ${pretty(h.release, 1)}, ${plural(daysTo(h.release), 'day')} to go</span>` : ''}<div class="row">${s ? `<span>${ST[s[1].status]}</span><select data-src aria-label="Where you have it">${srcOpts(s[1].source)}</select><button data-open="${esc(s[0])}">Open</button>` : statusBtns}</div></div></div>`; }).join('');
+}
+$('hits').onclick = e => { const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return; const h = hits[e.target.closest('.hit').dataset.i], id = add(h, a); toast('Added ' + h.title + '.', a === 'finished' ? 'Rate it' : 'Open', () => openBook(id)); };
+$('hits').onchange = e => { const id = same(hits[e.target.closest('.hit').dataset.i])[0]; if (e.target.value === '+other') { openBook(id); $('dw').value = '+other'; $('ol').hidden = false; $('ow').focus(); } else save(id, { source: e.target.value }); };
+$('hand').onclick = () => {
+  sheet(`<h2>Type in a book</h2><form id="mf" class="in2"><label>Title<input id="m1" required maxlength="200" autocomplete="off"></label><label>Author<input id="m2" maxlength="200" autocomplete="off"></label><label>Status<select id="m3">${opts(ST, 'reading')}</select></label><div class="row"><button class="go">Add book</button><button type="button" data-do="close">Cancel</button></div></form>`);
+  $('m1').value = hits.length ? '' : $('q').value;
+  $('mf').onsubmit = e => { e.preventDefault(); const h = { title: $('m1').value.trim(), author: $('m2').value.trim() }; if (!h.title) return; const had = same(h), id = add(h, $('m3').value); $('sheet').close(); toast(had ? 'That one is already in your library.' : 'Added ' + h.title + '.', 'Open', () => openBook(id)); };
+};
+
+/* ---------- Sheets ---------- */
+function sheet(html) { $('sb').innerHTML = html; if (!$('sheet').open) $('sheet').showModal(); $('sheet').scrollTop = 0; }
+function goalSheet() {
+  const Y = new Date().getFullYear(), ys = [Y, Y + 1];
+  sheet(`<h2>Reading goal</h2><form id="gf" class="in2">${ys.map(y => `<label>Books in ${y}<input id="g${y}" inputmode="numeric" maxlength="4" value="${D.goals[y] || ''}"></label>`).join('')}<div class="row"><button class="go">Save</button><button type="button" data-do="close">Cancel</button></div></form>`);
+  $('gf').onsubmit = e => { e.preventDefault(); for (const y of ys) { const v = parseInt($('g' + y).value); if (v > 0) D.goals[y] = v; else delete D.goals[y]; } store(); $('sheet').close(); draw(); };
+}
+function settings() {
+  sheet(`<div class="bh" style="grid-template-columns:minmax(0,1fr) auto"><h2>Settings</h2><button class="go" data-do="close">Done</button></div>
+  <label>Your name<input id="nm" maxlength="30" autocomplete="off" value="${esc(D.name)}"></label>
+  <div><h3>Weekly reminder</h3><p class="soft">Adds a Sunday 7 PM reminder to your ${ANDROID ? 'phone’s' : 'iPhone'} calendar, so your phone nudges you even when Verso is closed.</p><p style="margin-top:10px"><a href="reminder.ics" style="color:inherit">Add the reminder</a></p></div>
+  <div><h3>Backup</h3><p class="soft">Your books are saved only on this phone. Save a copy to ${ANDROID ? 'Google Drive' : 'Files or iCloud Drive'}, especially before switching phones or deleting the app.</p><p class="soft">${D.backedUp ? 'Last backup ' + new Date(D.backedUp).toLocaleDateString() + '.' : 'No backup yet.'}</p><div class="row" style="margin-top:10px"><button class="go" data-do="backup">Back up</button><button data-do="restore">Restore from a file</button></div></div>
+  <div><h3>Bring in your books</h3><p class="soft">Copies your whole Goodreads history, ratings and reviews included. The guide takes it one step at a time.</p><div class="row" style="margin-top:10px"><button class="go" data-do="guide">Start the guide</button><button data-do="import">I have the file</button></div><p class="soft small" style="margin-top:10px">Files from StoryGraph, and Goodreads-style files from Fable or Audible export tools, work too.</p></div>
+  <p class="soft small">Book details come from Open Library and Apple Books. What you type in search goes to them. Your ratings, reviews and quotes never leave this phone.</p>`);
+  $('nm').onchange = e => { D.name = e.target.value.trim(); store(); draw(); };
+}
+$('gear').onclick = settings;
+
+/* ---------- Import guide ---------- */
+function guide() {
+  if (!D.guide) return sheet(`<div class="bh" style="grid-template-columns:minmax(0,1fr) auto"><h2>Bring in your Goodreads</h2><button data-do="close">Close</button></div><p class="soft">Four quick steps, about five minutes. You can leave and come back anytime.</p><div class="in2" style="padding:0"><button class="go big" data-path="phone">Do it on this phone</button><button class="big" data-path="computer">I’m near a computer<br><span class="soft small">Easiest if one is handy</span></button><button class="link" data-do="import">I already have the file</button></div>`);
+  const L = GUIDE[D.guide.path], i = D.guide.step, g = L[i], last = i === L.length - 1;
+  sheet(`<div class="bh" style="grid-template-columns:minmax(0,1fr) auto"><div class="dots" role="img" aria-label="Step ${i + 1} of ${L.length}" style="align-self:center">${L.map((_, n) => `<i class="${n <= i ? 'r' : ''}"></i>`).join('')}</div><button data-do="close">Later</button></div>
+  <div class="step"><h2>${g.h}</h2><p>${g.p}</p>${g.show ? `<div class="panel show">${g.show}</div>` : ''}${g.btn ? `<button class="go big" data-do="${g.btn[0]}">${g.btn[1]}</button>` : ''}${g.more ? `<p class="soft small">${g.more}</p>` : ''}</div>
+  <div class="row" style="justify-content:space-between"><button data-do="${i ? 'back' : 'unpath'}">Back</button>${last ? '' : `<button class="${g.btn ? '' : 'go'}" data-do="next">${g.btn ? 'Next' : 'Done, next'}</button>`}</div>`);
+}
+function step(n) { D.guide.step = Math.min(GUIDE[D.guide.path].length - 1, Math.max(0, D.guide.step + n)); store(); draw(); guide(); }
+async function copyLink() {
+  try { await navigator.clipboard.writeText(GOODREADS); const b = document.querySelector('[data-do=copy]'), n = document.querySelector('[data-do=next]'); b.textContent = 'Copied. Now paste it in ' + BROWSER; b.classList.remove('go'); n.textContent = 'Done, next'; n.classList.add('go'); }
+  catch (e) { toast('Type this into ' + BROWSER + ': goodreads.com/review/import'); }
+}
+
+/* ---------- Backup, restore, import ---------- */
+async function backup() {
+  const body = JSON.stringify({ app: 'verso', saved: today(), ...D }), name = 'verso-backup-' + today();
+  const done = () => { D.backedUp = Date.now(); D.changes = 0; store(); draw(); if ($('sheet').open) settings(); toast('Backup saved.'); };
+  for (const [ext, type] of [['json', 'application/json'], ['txt', 'text/plain']]) {
+    const file = new File([body], name + '.' + ext, { type });
+    if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file] }); done(); } catch (e) { if (e.name !== 'AbortError') toast('The backup didn’t save. Try again.'); } return; }
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([body], { type: 'application/json' })); a.download = name + '.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4); done();
+}
+let onFile; function choose(fn) { onFile = fn; $('file').value = ''; $('file').click(); }
+$('file').onchange = async e => { const f = e.target.files[0]; if (f) { try { onFile(await f.text()); } catch (x) { toast('That file couldn’t be read.'); } } };
+function restore(text) {
+  let d; try { d = JSON.parse(text); } catch (e) { } if (d?.app !== 'verso') return toast('That isn’t a Verso backup file.');
+  const n = clean(d); let k = 0;
+  for (const [id, b] of Object.entries(n.books)) if (!D.books[id] || D.books[id].touched < b.touched) { D.books[id] = b; k++; } // newest copy of each book wins
+  const seen = new Set(D.log.map(x => x.t)); D.log.push(...n.log.filter(x => !seen.has(x.t))); D.days = [...new Set([...D.days, ...n.days])];
+  D.name = D.name || n.name; D.goals = { ...n.goals, ...D.goals }; D.series = { ...n.series, ...D.series }; broken = false;
+  store(); draw(); $('sheet').close(); toast(k ? 'Restored ' + plural(k, 'book') + '.' : 'Everything in that backup is already here.');
+}
+function parseCSV(t) { // handles commas, quotes and line breaks inside reviews
+  const rows = [[]]; let v = '', q = false; t = t.replace(/^\ufeff/, '');
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (q) { if (c === '"') { if (t[i + 1] === '"') { v += '"'; i++; } else q = false; } else v += c; }
+    else if (c === '"') q = true;
+    else if (c === ',') { rows.at(-1).push(v); v = ''; }
+    else if (c === '\n') { rows.at(-1).push(v); v = ''; rows.push([]); }
+    else if (c !== '\r') v += c;
+  }
+  rows.at(-1).push(v); const head = rows.shift().map(h => h.trim());
+  return rows.filter(r => r.length > 1).map(r => Object.fromEntries(head.map((h, i) => [h, r[i] || ''])));
+}
+// Step 1: read the file, then ask which app the books came from
+function importCSV(text) {
+  const rows = parseCSV(text), has = h => rows[0] && h in rows[0], sg = has('Read Status');
+  if (!has('Title') || !(sg || has('Exclusive Shelf') || has('Bookshelves') || has('Shelves'))) return toast('Verso can’t read that file. It needs a Goodreads or StoryGraph style CSV.');
+  if (has('Book Id') && has('Exclusive Shelf')) return runImport(rows, false, ''); // straight from Goodreads: no questions needed
+  sheet(`<h2>${plural(rows.length, 'book')} in this file</h2><form id="im" class="in2"><label>Where do you have these?<select id="ims">${opts({ '': 'A mix, or not sure', ...Object.fromEntries(SRC.map(s => [s, s])) }, '')}</select></label><p class="soft">Books already in Verso keep their ratings and reviews. Only blanks get filled in.</p><div class="row"><button class="go">Bring them in</button><button type="button" data-do="close">Cancel</button></div></form>`);
+  $('im').onsubmit = e => { e.preventDefault(); runImport(rows, sg, $('ims').value); };
+}
+// Step 2: add new books, and fill blanks on ones already here
+function runImport(rows, sg, source) {
+  const MAP = { read: 'finished', 'currently reading': 'reading', 'to read': 'want', 'did not finish': 'stopped', dnf: 'stopped' }, plain = x => String(x || '').trim().toLowerCase().replace(/-/g, ' ');
+  const day = v => date(String(v || '').trim().split(/ *- *(?=\d{4})/).pop().slice(0, 10).replace(/\//g, '-'));
+  const have = new Map(all().map(([id, b]) => [bookKey(b), id])), t = Date.now(); let k = 0, filled = 0;
+  for (const r of rows) {
+    const s = splitTitle(r.Title); if (!s.title) continue;
+    const shelves = String(r.Bookshelves || r.Shelves || r.Tags || '').split(',').map(x => x.trim()).filter(Boolean);
+    const shelf = plain(sg ? r['Read Status'] : r['Exclusive Shelf'] || shelves.find(x => MAP[plain(x)]));
+    let status = MAP[shelf] || 'want'; if (status === 'want' && (source || +r['Owned Copies'] > 0 || /^yes$/i.test(r['Owned?']))) status = 'owned';
+    const h = { ...s, author: String(r.Author || r.Authors || '').split(',')[0].replace(/\s+/g, ' ').trim() }, stars = +(sg ? r['Star Rating'] : r['My Rating']) || 0, fin = status === 'finished' ? day(r['Date Read'] || r['Last Date Read']) : '';
+    const review = String(r['My Review'] || r.Review || '').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '');
+    const id = have.get(bookKey(h));
+    if (id) {
+      const b = D.books[id], n = { ...b, source: b.source || source, rating: b.rating ?? (stars || null), review: b.review || review, finished: b.finished || (b.status === 'finished' ? fin : ''), status: b.status === 'want' && source ? 'owned' : b.status };
+      if (JSON.stringify(n) !== JSON.stringify(b)) { D.books[id] = tidy(n); filled++; }
+      continue;
+    }
+    const nid = newId() + (k++).toString(36); have.set(bookKey(h), nid);
+    const tags = shelves.map(x => x.replace(/-/g, ' ')).filter(x => !MAP[plain(x)]);
+    // Old finished books don't trigger "rate this" check-ins
+    D.books[nid] = tidy({ ...h, status, source, rating: stars || null, review, pages: +r['Number of Pages'] || 0, year: r['Original Publication Year'] || r['Year Published'] || '', finished: fin, progress: status === 'finished' ? 100 : 0, tags, touched: t - k, added: t, snooze: status === 'finished' ? NEVER : 0 });
+  }
+  D.guide = null; D.changes += k + filled; store(); draw(); backfill();
+  const n = st => all().filter(([, b]) => b.status === st).length;
+  sheet(`<div class="step"><h2>${k ? plural(k, 'book') + ' added' : filled ? 'Filled in ' + plural(filled, 'book') : 'Already up to date'}</h2><p>${k || filled ? `Your library now has ${n('finished')} finished, ${n('reading')} in progress and ${n('want') + n('owned')} waiting.` : 'Everything in that file is already here.'}</p>${k ? '<p class="soft">Covers fill in while Verso is open, a few at a time.</p>' : ''}<button class="go big" data-do="seeall">See my library</button></div>`);
+}
+
+// Marks every released book in a series as read, without touching this year's goal
+function readAll(k) {
+  const s = seriesList().find(x => x.k === k); if (!s) return;
+  const before = { ...D.books }, Y = new Date().getFullYear(); let n = 0;
+  for (const { h, own } of s.steps) {
+    if (own ? own[1].status === 'finished' || waiting(own[1]) : +h.year > Y || h.release) continue;
+    if (own) D.books[own[0]] = { ...own[1], status: 'finished', progress: 100, touched: Date.now(), snooze: NEVER };
+    else D.books[newId() + n.toString(36)] = tidy({ ...h, status: 'finished', progress: 100, snooze: NEVER });
+    n++;
+  }
+  D.changes += n; store(); draw(); backfill();
+  toast('Marked ' + plural(n, 'book') + ' read.', 'Undo', () => { D.books = before; store(); draw(); });
+}
+
+/* ---------- Start ---------- */
+const isPhone = ANDROID || /iPhone|iPad|iPod/.test(navigator.userAgent), installed = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+let skipInstall = false, installEvent = null;
+// Android offers a real install button. iPhone has no such thing, so it gets written steps.
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvent = e; draw(); });
+// A link ending in #sam greets Sam. Names come from the link, never from this code.
+try { const n = decodeURIComponent(location.hash.slice(1)).replace(/[^\p{L} '-]/gu, '').trim(); if (n && !D.name) { D.name = n[0].toUpperCase() + n.slice(1, 30); store(); } } catch (e) { }
+if ('serviceWorker' in navigator && isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
+go('home'); backfill();

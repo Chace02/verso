@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Verso</title>
+<meta name="description" content="A private reading log that lives on your phone.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#07382b">
+<meta name="robots" content="noindex">
+<!-- These lines make it open like an app from the Home Screen -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Verso">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<link rel="manifest" id="mf-link" href="manifest.webmanifest">
+<!-- Android needs a fixed start address to install. iPhone keeps the link it was opened with, so names carry over. -->
+<script>if (/Android/i.test(navigator.userAgent)) document.getElementById("mf-link").href = "manifest-android.webmanifest";</script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <!-- HOME -->
+  <section id="v-home" class="view">
+    <header><h1 id="hello">Verso</h1><button class="icon" id="gear" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2.2"/><circle cx="8" cy="17" r="2.2"/></svg></button></header>
+    <div id="home"></div>
+  </section>
+
+  <!-- LIBRARY -->
+  <section id="v-library" class="view" hidden>
+    <header><h1>Library</h1></header>
+    <div class="scroll" id="tabs" role="group" aria-label="Filter by status"></div>
+    <div id="tools" class="row"><input id="flt" type="search" placeholder="Title, author, tag" aria-label="Filter your books" autocomplete="off"><select id="src" aria-label="Filter by source"></select><select id="sort" aria-label="Sort"><option value="recent">Latest</option><option value="rating">Top rated</option><option value="title">Title</option><option value="author">Author</option></select></div>
+    <div id="list"></div>
+  </section>
+
+  <!-- ADD -->
+  <section id="v-add" class="view" hidden>
+    <header><h1>Add a book</h1></header>
+    <form id="ff" class="row"><input id="q" type="search" enterkeyhint="search" autocomplete="off" autocorrect="off" placeholder="Title, author or series" aria-label="Title, author or series"><button class="go">Search</button></form>
+    <button id="scan" class="big" data-do="scan"><svg viewBox="0 0 24 24"><path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3M8 9v6M11 9v6M14 9v6M16.500 9v6"/></svg>Scan a barcode</button>
+    <p id="msg" class="soft" role="status"></p>
+    <div id="hits"></div>
+    <button class="link" id="hand">Type it in myself</button>
+  </section>
+
+  <!-- YEAR -->
+  <section id="v-year" class="view" hidden>
+    <header><h1>Year in review</h1><select id="yr" aria-label="Year"></select></header>
+    <div id="year"></div>
+  </section>
+</main>
+
+<nav id="nav" aria-label="Main">
+  <button data-v="home"><svg viewBox="0 0 24 24"><path d="M12 6c-2-1.6-5-2-8-1.600v13c3-.4 6 0 8 1.600 2-1.600 5-2 8-1.600v-13c-3-.4-6 0-8 1.600zM12 6v13"/></svg>Now</button>
+  <button data-v="library"><svg viewBox="0 0 24 24"><path d="M5 4v16M9 4v16M13 4v16M16.500 4.600l4 15"/></svg>Library</button>
+  <button data-v="add"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Add</button>
+  <button data-v="year"><svg viewBox="0 0 24 24"><path d="M5 20v-7M12 20V5M19 20v-10"/></svg>Year</button>
+</nav>
+
+<!-- ONE BOOK -->
+<dialog id="dlg" aria-labelledby="dt"><div class="in">
+  <div class="bh"><div id="dc"></div><div><h2 id="dt"></h2><p class="soft" id="da"></p></div><button id="dx" class="go">Done</button></div>
+  <div class="panel mid">
+    <div class="slide"><div class="st" id="rs" aria-hidden="true"><span>★</span><span>★</span><span>★</span><span>★</span><span>★</span></div><input id="rr" type="range" min="0" max="5" step="0.25" aria-label="Your rating, 0 to 5 stars"></div>
+    <div class="row mid2"><button id="rm" aria-label="Quarter star less">− ¼</button><span id="rn"></span><button id="rp" aria-label="Quarter star more">+ ¼</button></div>
+    <button class="link" id="rc">Clear rating</button>
+  </div>
+  <label>Your review<textarea id="rv" rows="4" maxlength="8000" placeholder="What did you think?"></textarea></label>
+  <div class="two"><label>Status<select id="ds"></select></label><label>Where you have it<select id="dw"></select></label></div>
+  <label id="ol" hidden>Name of the app or place<input id="ow" maxlength="40" autocomplete="off"></label>
+  <label id="pl"><span>How far in: <span id="pn"></span></span><input id="pg" type="range" min="0" max="100"></label>
+  <label id="dnl">Why you stopped<input id="dn" maxlength="300" placeholder="Not for me, bad timing, slow start"></label>
+  <div><h3>Spice</h3><div class="row" id="sp" role="group" aria-label="Spice, 0 to 5"></div></div>
+  <div><h3>Tags</h3><div class="row chips" id="tg"></div><form id="tf" class="row"><input id="tn" maxlength="30" placeholder="Add your own tag" aria-label="Add your own tag" autocomplete="off"><button>Add</button></form></div>
+  <div><h3>Favorite quotes</h3><div id="qt"></div><form id="qf"><textarea id="qn" rows="2" maxlength="1500" placeholder="A line you want to keep" aria-label="New quote"></textarea><button>Save quote</button></form></div>
+  <div class="two"><label>Started<input id="d1" type="date"></label><label>Finished<input id="d2" type="date"></label></div>
+  <div id="rr2"></div>
+  <details><summary>Edit book details</summary><div class="in2">
+    <label>Title<input id="e-title" maxlength="200"></label><label>Author<input id="e-author" maxlength="200"></label>
+    <div class="two"><label>Series<input id="e-series" maxlength="120"></label><label>Number in series<input id="e-no" inputmode="decimal" maxlength="6"></label></div>
+    <div class="two"><label>Pages<input id="e-pages" inputmode="numeric" maxlength="5"></label><label>Release date<input id="e-rel" type="date"></label></div>
+  </div></details>
+  <button data-do="sharebook">Share this book</button>
+  <button class="link" id="del">Remove from my library</button>
+</div></dialog>
+
+<!-- A sheet used for settings, the next-read picker and typing a book in -->
+<dialog id="sheet"><div class="in" id="sb"></div></dialog>
+<input type="file" id="file" hidden>
+<div id="toast" role="status" hidden><span></span><button></button></div>
+<script src="search.js"></script>
+<script src="extras.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

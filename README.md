@@ -1,0 +1,79 @@
+# Verso
+
+A private reading log that installs on your phone like an app. **[Try it live](https://chace02.github.io/verso/)**
+
+Plain HTML, CSS and JavaScript. No account, no server, no tracking and no build step.
+
+<p>
+<img src="docs/home.png" width="200" alt="Home screen with the current book, a running timer, a reading streak and a release countdown">
+<img src="docs/library.png" width="200" alt="Library grid of books with star ratings">
+<img src="docs/mood.png" width="200" alt="Mood picker for choosing the next book">
+<img src="docs/share.png" width="200" alt="Shareable image of a year in books">
+</p>
+
+*Screenshots use sample data.*
+
+## Why I built it
+
+Someone close to me tracks their reading across Goodreads, Fable, Kindle and Audible, and wanted one private place for all of it. I worked from their feedback: a book they searched for wasn't found, so I added a second catalog. Importing felt slow, so I added a guided, one-step-at-a-time import.
+
+## What it does
+
+- **Find books:** searches Open Library and Apple Books together, handles typos, and scans barcodes with the camera
+- **Track:** status, source, progress, quarter-star ratings, tags, reviews, quotes and rereads
+- **Series:** shows how much of a series is read and what comes next
+- **Read:** timer, streak, and a finish estimate based on your own pace
+- **Look ahead:** countdowns for upcoming books and a mood-based picker
+- **Look back:** a yearly goal, a year in review and shareable images
+- **Own your data:** backup and restore, plus import from Goodreads and StoryGraph
+
+## How it works
+
+```
+search ──► Open Library ──┐
+       └─► Apple Books ───┴─► merge duplicates ──► score matches ──► results
+                                                                       │
+                  phone storage ◄── check and clean every field ◄──────┘
+```
+
+- **Two catalogs, one list.** Each has gaps: Open Library knows page counts and series order, and Apple Books covers more indie authors. Results are merged by title and author, then ranked by how well they match, allowing for typos.
+- **Private by design.** Books, ratings and reviews stay in the browser's storage on the phone. Only search terms, plus titles, authors and barcodes for lookups, go to the catalogs.
+- **Nothing is trusted blindly.** Catalog results, imported files and backups are checked field by field, and text is escaped before it's shown.
+- **Works offline.** A service worker keeps a copy of the app. Search needs a connection.
+
+## Install
+
+- **iPhone:** open the link in Safari, tap Share, then Add to Home Screen. Open it from the new icon before adding books.
+- **Android:** open the link in Chrome and tap Install, or use the three-dot menu, then Add to Home screen.
+
+## Run it yourself
+
+```bash
+git clone https://github.com/Chace02/verso.git
+cd verso
+python3 -m http.server 8000   # then open http://localhost:8000
+node --test                   # runs the tests (needs Node 20 or newer)
+```
+
+## Files
+
+| File | What it's for |
+| --- | --- |
+| `index.html`, `style.css` | The screens and the look |
+| `search.js` | Finding, merging and ranking books |
+| `app.js` | Saving, screens, check-ins, import and backup |
+| `extras.js` | Timer, streak, scanner, countdowns, mood picker and share images |
+| `sw.js` | Offline copy and calendar files |
+| `tests/` | Tests for the search logic |
+
+## Known limits
+
+- Books live on one phone. There's no sync, so switching phones means using backup and restore.
+- Some indie paperback barcodes aren't in either catalog.
+- Moods come from catalog genres, so they're sometimes off.
+
+## How it was made
+
+I designed Verso and directed the build with Claude, an AI coding assistant: setting requirements, testing it with a real user and deciding what to change.
+
+Barcode reading uses [zxing-wasm](https://github.com/Sec-ant/zxing-wasm) (MIT). Fonts are Gloock and Instrument Sans (SIL Open Font License).

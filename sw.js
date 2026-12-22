@@ -1,0 +1,24 @@
+/* sw.js: keeps a copy of the app on the phone so it opens offline.
+   It asks the internet first, so updates arrive by themselves. */
+const CACHE = 'verso-4';
+const FILES = ['./', 'index.html', 'style.css', 'search.js', 'extras.js', 'app.js', 'gloock.woff2', 'instrument.woff2', 'icon-180.png', 'manifest.webmanifest', 'manifest-android.webmanifest'];
+self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); });
+self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n !== CACHE).map(n => caches.delete(n)))).then(() => self.clients.claim())));
+self.addEventListener('fetch', e => {
+  const u = new URL(e.request.url);
+  if (e.request.method !== 'GET' || u.origin !== location.origin || !u.href.startsWith(self.registration.scope)) return;
+  if (u.pathname.endsWith('/cal.ics')) return e.respondWith(calendar(u.searchParams)); // release-day reminders
+  e.respondWith((async () => {
+    const c = await caches.open(CACHE), saved = await c.match(e.request, { ignoreSearch: true });
+    const fresh = fetch(e.request, { cache: 'no-cache' }).then(r => { if (r.ok) c.put(e.request, r.clone()); return r.ok || !saved ? r : saved; }); // site down? use the saved copy
+    if (!saved) return fresh;
+    fresh.catch(() => {});
+    return Promise.race([fresh.catch(() => saved), new Promise(r => setTimeout(() => r(saved), 2500))]);
+  })());
+});
+
+function calendar(q) {
+  const d = (q.get('d') || '').replace(/\D/g, '').slice(0, 8), t = (q.get('t') || 'Book release').slice(0, 220).replace(/[\r\n]+/g, ' ').replace(/([\\;,])/g, '\\$1');
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Verso//Reading log//EN', 'BEGIN:VEVENT', 'UID:' + d + '-' + encodeURIComponent(t).slice(0, 40) + '@verso', 'DTSTAMP:20260101T000000Z', 'DTSTART:' + d + 'T090000', 'DURATION:PT15M', 'SUMMARY:' + t, 'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + t, 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR', ''];
+  return new Response(lines.join('\r\n'), { headers: { 'Content-Type': 'text/calendar; charset=utf-8' } });
+}
