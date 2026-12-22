@@ -148,3 +148,11 @@ button:disabled{opacity:.55}
 #nav .dot,#rtabs .dot{position:relative}#nav .dot::after,#rtabs .dot::after{content:"";position:absolute;width:10px;height:10px;border-radius:50%;background:var(--hot);top:4px;left:calc(50% + 10px)}#rtabs .dot::after{left:auto;right:6px;top:6px}
 .in label.chk{display:flex;gap:12px;font-weight:400}.in label.chk>input{width:24px}
 #rtabs{gap:6px}#rtabs button{padding:0 11px;font-size:15px}
+
+/* Compare, clubs, feedback */
+.vs{display:flex;justify-content:center;align-items:center;gap:14px;margin:18px 0 10px}.vs .face{width:64px;height:64px;font-size:30px;margin:0}.mid-t{text-align:center;overflow-wrap:anywhere}
+.li>.cover{width:48px;font-size:8px}.li p>.link{margin-right:10px;padding:0;min-height:36px}
+.cnl{list-style:none;margin:0;padding:0}.cnl li{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+#readers details{border-bottom:1px solid var(--line)}#readers summary{padding:10px 0}#readers details .rep:last-child{border:0}
+.fb{display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px;padding:14px 0;border-bottom:1px solid var(--line)}.fb>div:only-child{grid-column:1/-1}.fb .link{padding:0;margin-right:12px;min-height:36px}.up{align-self:start;width:54px;padding:6px 0;line-height:1.2}.up.on{background:var(--mint);color:var(--deep);border-color:transparent}
+.pill{background:var(--panel);color:var(--ink);border-radius:10px;padding:2px 9px;margin-left:6px;font-weight:600}.ans{background:var(--deep);border-radius:12px;padding:10px 14px;margin-top:8px;white-space:pre-line}

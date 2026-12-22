@@ -52,7 +52,7 @@ function tidy(b) {
     page: num(+b.page, 0, 20000) || 0, pct: typeof b.pct === 'boolean' ? b.pct : null, hide: b.hide === true // page you're on, counts in percent, kept off the Now page
   };
 }
-const blank = () => ({ name: '', goals: {}, books: {}, series: {}, snooze: 0, backedUp: 0, changes: 0, guide: null, log: [], days: [], session: null, owner: '', cloudAt: 0, dirty: false, gone: {}, outbox: {}, daily: {}, notToday: '', picks: {}, seen: 0, recap: '' });
+const blank = () => ({ name: '', goals: {}, books: {}, series: {}, snooze: 0, backedUp: 0, changes: 0, guide: null, log: [], days: [], session: null, owner: '', cloudAt: 0, dirty: false, gone: {}, outbox: {}, daily: {}, notToday: '', picks: {}, seen: 0, seenF: 0, recap: '' });
 function clean(d) {
   const o = blank();
   o.name = txt(d.name, 30); o.snooze = +d.snooze || 0; o.backedUp = +d.backedUp || 0; o.changes = +d.changes || 0;
@@ -65,7 +65,7 @@ function clean(d) {
   if (Array.isArray(d.log)) o.log = d.log.filter(x => x && date(x.d) && +x.m > 0).map(x => ({ id: txt(x.id, 40), t: +x.t || 0, d: x.d, m: +x.m, p: num(+x.p, 0, 100) || 0, q: num(+x.q, 0, 100) || 0 }));
   if (Array.isArray(d.days)) o.days = [...new Set(d.days.filter(date))];
   for (const [k, n] of Object.entries(d.daily || {})) if (date(k) && +n > 0) o.daily[k] = Math.round(+n);
-  o.notToday = date(d.notToday); o.seen = +d.seen || 0; o.recap = txt(d.recap, 7);
+  o.notToday = date(d.notToday); o.seen = +d.seen || 0; o.seenF = +d.seenF || 0; o.recap = txt(d.recap, 7);
   for (const [g, p] of Object.entries(d.picks || {})) if (/^[A-Za-z0-9]{10,40}$/.test(g) && p?.m) o.picks[g] = { t: +p.t || 0, m: Object.fromEntries(Object.entries(p.m).filter(([i, id]) => /^\d{1,2}$/.test(i) && /^b[a-z0-9]+$/.test(id))) }; // books chosen for challenge prompts
   if (o.books[d.session?.id] && +d.session.start > 0) o.session = { id: d.session.id, start: +d.session.start };
   for (const [k, s] of Object.entries(d.series || {})) if (Array.isArray(s?.books)) o.series[k] = { at: +s.at || 0, books: s.books.map(b => ({ title: txt(b.title, 200), author: txt(b.author, 200), series: txt(b.series, 120), no: txt(b.no, 6), year: txt(b.year, 6), pages: num(+b.pages, 0, 20000) || 0, cover: /^https:\/\//.test(b.cover) ? b.cover : '' })) };
@@ -397,6 +397,7 @@ function settings() {
   <div><h3>Account</h3><p class="soft">${D.owner ? 'Your library is backed up online. Sign in on another phone to get it there.' : 'Optional and free. Backs up your library online, and lets you share reviews and follow other readers.'}</p><div style="margin-top:10px"><button data-do="readers">${D.owner ? 'Open my account' : 'Set up an account'}</button></div></div>
   <div><h3>Backup file</h3><p class="soft">${D.owner ? 'An extra copy you keep yourself.' : 'Your books are saved only on this phone.'} Save a copy to ${ANDROID ? 'Google Drive' : 'Files or iCloud Drive'}, especially before switching phones or deleting the app.</p><p class="soft">${D.backedUp ? 'Last backup ' + new Date(D.backedUp).toLocaleDateString() + '.' : 'No backup yet.'}</p><div class="row" style="margin-top:10px"><button class="go" data-do="backup">Back up</button><button data-do="restore">Restore from a file</button></div></div>
   <div><h3>Bring in your books</h3><p class="soft">Copies your whole Goodreads history, ratings and reviews included. The guide takes it one step at a time.</p><div class="row" style="margin-top:10px"><button class="go" data-do="guide">Start the guide</button><button data-do="import">I have the file</button></div><p class="soft small" style="margin-top:10px">Files from StoryGraph, and Goodreads-style files from Fable or Audible export tools, work too.</p></div>
+  <div><h3>Feedback</h3><p class="soft">Ask for a feature, vote on ideas or report something broken.</p><div style="margin-top:10px"><button data-do="feedback">Send feedback</button></div></div>
   <p class="soft small">Book details come from Open Library and Apple Books. What you type in search goes to them. Without an account, your ratings, reviews and quotes never leave this phone. <a href="privacy.html" target="_blank" rel="noopener" style="color:inherit">Privacy and community rules</a></p>`);
   $('nm').onchange = e => { D.name = e.target.value.trim(); store(); draw(); };
 }

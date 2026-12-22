@@ -26,7 +26,9 @@ Someone close to me tracks their reading across Goodreads, Fable, Kindle and Aud
 - **Look ahead:** countdowns for upcoming books and a mood-based picker
 - **Look back:** a yearly goal, a year in review and shareable images
 - **Read with others:** post reviews, follow readers, approve followers on a private account, and find people whose ratings match yours
-- **Talk about books:** likes and replies, buddy reads with notes that stay hidden until you reach that point, reading challenges, and lists anyone can open
+- **Talk about books:** likes and replies, buddy reads with notes that stay hidden until you reach that point, book clubs with voting, reading challenges, and lists anyone can open
+- **Find your people:** compare taste with another reader, get picks from readers like you, and check content notes before you start
+- **Feedback:** a board for ideas, with votes, and private bug reports
 - **Kept civil:** slurs, hate and personal attacks are refused, in the app and again by the database
 - **Share:** make an image or caption for Instagram, Snapchat, Facebook, X and more
 - **Own your data:** backup and restore, plus import from Goodreads and StoryGraph
@@ -42,7 +44,7 @@ search ──► Open Library ──┐
 
 - **Two catalogs, one list.** Each has gaps: Open Library knows page counts and series order, and Apple Books covers more indie authors. Results are merged by title and author, then ranked by how well they match, allowing for typos.
 - **Private by default.** Without an account, books, ratings and reviews stay in the browser's storage on the phone. Only search terms, plus titles, authors and barcodes for lookups, go to the catalogs. Nothing is posted unless someone turns it on for that book.
-- **Rules enforced by the database, not the app.** Accounts run on Firebase. `firestore.rules` decides who can read and change what, so a modified app still can't read a private account. 146 checks try to break those rules, including impersonation, self-approved follows and reading someone else's library.
+- **Rules enforced by the database, not the app.** Accounts run on Firebase. `firestore.rules` decides who can read and change what, so a modified app still can't read a private account. 201 checks try to break those rules, including impersonation, self-approved follows and reading someone else's library.
 - **Nothing is trusted blindly.** Catalog results, imported files and backups are checked field by field, and text is escaped before it's shown.
 - **Works offline.** A service worker keeps a copy of the app. Search needs a connection.
 
@@ -70,6 +72,7 @@ node --test                   # runs the tests (needs Node 20 or newer)
 | `extras.js` | Timer, streak, scanner, countdowns, mood picker and share images |
 | `social.js` | Accounts, online backup, reviews, following and matching |
 | `circle.js` | Likes, replies, buddy reads, challenges, lists and invite links |
+| `club.js` | Comparing readers, picks, content notes, book clubs and feedback |
 | `firestore.rules` | Who can read and change what |
 | `firebase.js` | The parts of the Firebase SDK the app uses, bundled |
 | `sw.js` | Offline copy and calendar files |

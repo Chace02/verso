@@ -4,7 +4,7 @@
 const FIREBASE = { apiKey: 'AIzaSyD1tGXCtAuqG_N9H7n_fgVY2JLQtKwzw0w', authDomain: 'verso-reading.firebaseapp.com', projectId: 'verso-reading', appId: '1:30245249010:web:ab30fdf10f6314caa4d56b' };
 const CONTACT = 'hidden@example.com', LOCAL = location.hostname === '127.0.0.1';
 let F = null, auth, db, user = null, me = null, booting = null, authReady = null;
-const P = { tab: 'feed', page: null, follows: null, requests: [], followers: [], blocks: null, feed: null, recent: null, match: null, same: null, likes: null, act: null, groups: null, lists: null, link: null, fresh: 0, msg: '', mode: 'up' };
+const P = { tab: 'feed', page: null, follows: null, requests: [], followers: [], blocks: null, feed: null, recent: null, match: null, same: null, likes: null, act: null, groups: null, lists: null, picks: null, fb: null, fvotes: null, admin: null, newF: false, link: null, fresh: 0, msg: '', mode: 'up' };
 
 const ref = (...p) => F.doc(db, ...p), col = (...p) => F.collection(db, ...p);
 const rows = async q => (await F.getDocs(q)).docs.map(d => ({ id: d.id, ...d.data() }));
@@ -19,11 +19,11 @@ function cloud() {
   })().catch(e => { booting = null; throw e; });
 }
 async function signedIn(u) {
-  const keep = P.page; user = u; me = null; Object.assign(P, { page: null, follows: null, requests: [], followers: [], blocks: null, feed: null, recent: null, match: null, same: null, found: null, q: '', likes: null, act: null, groups: null, lists: null }); if (keep?.lid) P.page = keep; dots();
+  const keep = P.page; user = u; me = null; Object.assign(P, { page: null, follows: null, requests: [], followers: [], blocks: null, feed: null, recent: null, match: null, same: null, found: null, q: '', likes: null, act: null, groups: null, lists: null, picks: null, fb: null, admin: null, newF: false }); if (keep?.lid) P.page = keep; dots();
   try { u ? localStorage.setItem('verso-in', '1') : localStorage.removeItem('verso-in'); } catch (e) { }
   if (!u) return;
   const d = await F.getDoc(ref('users', u.uid)); me = d.exists() ? d.data() : null;
-  await claimPhone(); syncNow(); if (me) loadActivity();
+  await claimPhone(); syncNow(); if (me) { loadActivity(); peekFeedback(); }
 }
 const say = e => ({ 'auth/email-already-in-use': 'That email already has an account. Sign in instead.', 'auth/invalid-credential': 'That email and password don’t match.', 'auth/wrong-password': 'That password isn’t right.', 'auth/weak-password': 'Use a longer password, at least 8 characters.', 'auth/password-does-not-meet-requirements': 'Use a longer password, at least 8 characters.', 'auth/invalid-email': 'That email doesn’t look right.', 'auth/too-many-requests': 'Too many tries. Wait a few minutes and try again.', 'auth/network-request-failed': 'You’re offline. Try again once you’re connected.', 'resource-exhausted': 'Verso has reached today’s free limit. Your own library still works. Try this again tomorrow.', 'permission-denied': 'That isn’t allowed. If your account is new, confirm your email first.', unavailable: 'You’re offline. Try again once you’re connected.' })[e?.code] || 'That didn’t go through. Try again in a minute.';
 
@@ -97,7 +97,7 @@ function shareBox(b) {
   const can = (rated(b) || b.review) && ['finished', 'stopped'].includes(b.status);
   if (!user || !me) return `<div class="panel in2" style="padding:16px"><h3 style="margin:0">Share it with other readers</h3><p class="soft">With a free account you can post reviews on Verso and see what others thought.</p><div><button data-do="readers">Set up an account</button></div></div>`;
   return `<div class="panel in2" style="padding:16px"><div class="sw"><span><b>Post on Verso</b><br><span class="soft small">${!can ? 'Finish the book and add a rating or review first.' : me.private ? 'Only your approved followers will see it.' : 'Anyone signed in to Verso can see it.'}</span></span><button role="switch" aria-checked="${!!b.shared}" aria-label="Post on Verso" data-do="toggleshare" ${can || b.shared ? '' : 'disabled'}></button></div>
-  ${b.shared ? `<div class="sw"><span>Hide it as a spoiler</span><button role="switch" aria-checked="${!!b.spoiler}" aria-label="Hide it as a spoiler" data-do="togglespoiler"></button></div>` : ''}<div class="row"><button data-do="bookreaders">What other readers think</button>${['finished', 'stopped'].includes(b.status) ? '' : '<button data-do="buddycur">Buddy read</button>'}</div></div>`;
+  ${b.shared ? `<div class="sw"><span>Hide it as a spoiler</span><button role="switch" aria-checked="${!!b.spoiler}" aria-label="Hide it as a spoiler" data-do="togglespoiler"></button></div>` : ''}<div class="row"><button data-do="bookreaders">What other readers think</button><button data-do="notescur">Content notes</button>${['finished', 'stopped'].includes(b.status) ? '' : '<button data-do="buddycur">Buddy read</button>'}</div></div>`;
 }
 
 /* ---------- Readers tab ---------- */
@@ -125,12 +125,14 @@ function drawReaders() {
   if (!user) return el.querySelector('#af') ? null : signForm(el);
   if (!me) return el.querySelector('#uf') ? null : nameForm(el);
   for (const b of $('rtabs').children) b.setAttribute('aria-pressed', b.dataset.rt === P.tab);
+  if (drawReaders.was !== P.tab && !P.page) { drawReaders.was = P.tab; $('rtabs').querySelector('[aria-pressed=true]')?.scrollIntoView({ inline: 'center', block: 'nearest' }); }
   if (document.activeElement?.closest?.('#readers') && /INPUT|TEXTAREA/.test(document.activeElement.tagName)) return; // someone is typing
   if (!P.follows) { loadPeople(); el.innerHTML = '<p class="soft">Loading…</p>'; return; }
   if (P.link) setTimeout(useLink); loadLikes(); dots();
   const top = verified() ? '' : `<div class="nudge"><p>Confirm your email to post and follow. We sent a link to ${esc(user.email)}. Check spam if you don’t see it.</p><div class="row"><button class="go" data-do="checkmail">I’ve confirmed it</button><button data-do="sendmail">Send it again</button></div></div>`;
-  if (P.page) return el.innerHTML = top + (P.page.key ? bookPage() : P.page.gid ? groupPage() : personPage());
+  if (P.page) return el.innerHTML = top + (P.page.cmp ? comparePage() : P.page.key ? bookPage() : P.page.gid ? groupPage() : personPage());
   if (P.tab === 'activity') el.innerHTML = top + `<section class="block">${activityTab()}</section>`;
+  else if (P.tab === 'feedback') el.innerHTML = top + feedbackTab();
   else if (P.tab === 'together') el.innerHTML = top + togetherTab();
   else if (P.tab === 'feed') {
     if (!P.feed) loadFeed();
@@ -140,6 +142,7 @@ function drawReaders() {
     const twins = P.same?.filter(r => okReview(r) && !P.follows.has(r.uid)).slice(0, 12), shown = new Set(twins?.map(r => r.id));
     el.innerHTML = top + `<form id="psf" class="row"><input id="ps1" type="search" placeholder="Username" aria-label="Find a reader by username" autocapitalize="none" autocomplete="off" maxlength="21" value="${esc(P.q || '')}"><button class="go">Find</button></form>${P.found ? P.found.length ? P.found.map(u => personRow(u.id, u.username, followBtn(u.id, u.private))).join('') : '<p class="soft" style="margin-top:12px">No one with that username.</p>' : ''}
     <section class="block"><h2>Readers like you</h2>${!P.match ? '<p class="soft">Comparing ratings…</p>' : P.match.length ? P.match.map(m => personRow(m.uid, m.user, `<span class="soft small">${m.pct}% match on ${plural(m.n, 'book')}</span>${followBtn(m.uid)}`)).join('') : '<p class="soft">Rate more books, and people who rated the same ones will show up here as they join.</p>'}</section>
+    ${picksBlock()}
     <section class="block"><h2>On books you’ve reviewed</h2><p class="soft small">From readers you don’t follow yet.</p>${cards(twins, 'Nothing yet. When someone new reviews a book you’ve rated or reviewed, it shows up here.')}</section>
     <section class="block"><h2>Latest reviews</h2>${cards(P.recent?.filter(r => !shown.has(r.id)), 'No public reviews yet. Yours could be the first.')}</section>`;
   } else {
@@ -224,6 +227,7 @@ function personPage() {
   const head = `<button class="link" data-do="readback">Back</button>`; if (p.gone) return head + '<p class="soft" style="margin-top:16px">This account was deleted.</p>';
   return head + `<div class="prof" data-uid="${esc(p.uid)}" data-user="${esc(p.name)}">${face(p.name)}<div><h2>@${esc(p.name)}</h2><p class="soft">${i ? (i.private ? 'Private account' : 'Public account') + (d.length && !self ? `, ${closeness(d)}% match with you` : '') : ''}</p></div>${self ? '' : '<button class="icon" data-more aria-label="Report or block">•••</button>'}</div>${i?.bio ? `<p>${esc(i.bio)}</p>` : ''}
   ${self || !i ? '' : `<div style="margin-top:14px">${P.blocks.has(p.uid) ? '<p class="soft">You blocked this reader.</p>' : f ? `<button data-unfollow>${f.ok ? 'Following' : 'Requested'}</button>` : `<button class="go" data-follow>${i.private ? 'Request' : 'Follow'}</button>`}</div>`}
+  ${!self && p.can && p.list ? '<div style="margin-top:10px"><button data-compare>Compare with me</button></div>' : ''}
   <section class="block"><h2>Reviews</h2>${p.list && !p.can ? '<p class="soft">Only approved followers can see these.</p>' : cards(p.list, 'Nothing shared yet.')}</section>`;
 }
 async function openBookPage(b) {
@@ -233,7 +237,7 @@ async function openBookPage(b) {
 }
 function bookPage() {
   const p = P.page, R = (p.list || []).filter(r => okReview(r) && typeof r.rating === 'number'), avg = R.length ? R.reduce((a, r) => a + r.rating, 0) / R.length : null;
-  return `<button class="link" data-do="readback">Back</button><div class="rb" style="margin:16px 0"><span>${coverPic(p.b)}</span><div><h2>${esc(p.b.title)}</h2><p class="soft">${esc(p.b.author)}</p>${avg != null ? `<p style="margin-top:8px">${stars({ rating: avg })} ${avg.toFixed(2)} from ${plural(R.length, 'reader')}</p>` : ''}</div></div>${cards(p.list, 'No public reviews of this one yet.', false)}`;
+  return `<button class="link" data-do="readback">Back</button><div class="rb" style="margin:16px 0"><span>${coverPic(p.b)}</span><div><h2>${esc(p.b.title)}</h2><p class="soft">${esc(p.b.author)}</p>${avg != null ? `<p style="margin-top:8px">${stars({ rating: avg })} ${avg.toFixed(2)} from ${plural(R.length, 'reader')}</p>` : ''}<div style="margin-top:10px"><button data-do="notespage">Content notes</button></div></div></div>${cards(p.list, 'No public reviews of this one yet.', false)}`;
 }
 
 /* ---------- Following, blocking, reporting ---------- */
@@ -279,7 +283,7 @@ function deleteAccount() {
       for (const x of await mine('likes')) await dropCounted('likes', x.id, x.rid, { likes: F.increment(-1) });
       for (const x of await mine('replies')) await dropCounted('replies', x.id, x.rid, { replies: F.increment(-1), last: x.id });
       for (const g of await mine('groups')) await wipeGroup(g.id);
-      L.unshift(...(await mine('likes', 'to')).map(r => ['likes', r.id]), ...(await mine('replies', 'to')).map(r => ['replies', r.id]), ...(await mine('lists')).map(r => ['lists', r.id]), ...(await mine('notes')).map(r => ['notes', r.id]), ...(await mine('members')).map(r => ['members', r.id]));
+      L.unshift(...(await mine('likes', 'to')).map(r => ['likes', r.id]), ...(await mine('replies', 'to')).map(r => ['replies', r.id]), ...(await mine('lists')).map(r => ['lists', r.id]), ...(await mine('notes')).map(r => ['notes', r.id]), ...(await mine('suggest')).map(r => ['suggest', r.id]), ...(await mine('votes')).map(r => ['votes', r.id]), ...(await mine('cnotes')).map(r => ['cnotes', r.id]), ...(await mine('feedback')).map(r => ['feedback', r.id]), ...(await mine('fvotes')).map(r => ['fvotes', r.id]), ...(await mine('members')).map(r => ['members', r.id]));
       for (let i = 0; i < L.length; i += 200) { const b = F.writeBatch(db); L.slice(i, i + 200).forEach(p => b.delete(ref(...p))); await b.commit(); }
       const b = F.writeBatch(db); if (me) b.delete(ref('usernames', me.username)); b.delete(ref('users', uid)); await b.commit(); await F.deleteUser(u);
       for (const [id, x] of all()) if (x.shared) D.books[id] = { ...x, shared: false }; Object.assign(D, { owner: '', cloudAt: 0, outbox: {} }); store(); $('sheet').close(); toast('Your account was deleted.');
@@ -308,7 +312,7 @@ const SOCIAL = {
 };
 $('v-readers').addEventListener('click', e => {
   const t = e.target.closest('button'); if (!t) return; const d = t.dataset, c = t.closest('[data-uid]'), uid = c?.dataset.uid, name = c?.dataset.user, find = () => [...(P.feed || []), ...(P.recent || []), ...(P.same || []), ...(P.page?.list || [])].find(r => r.id === c.dataset.rid);
-  if (d.rt) { P.tab = d.rt; P.page = null; if (d.rt === 'feed' && t.closest('#rtabs')) { P.feed = null; P.follows = null; } if (d.rt === 'activity' && t.closest('#rtabs')) loadActivity(); if (d.rt === 'together' && t.closest('#rtabs')) P.groups = null; if (d.rt === 'discover' && Date.now() - P.fresh > 12e4) { P.recent = P.match = P.same = null; P.fresh = Date.now(); } draw(); scrollTo(0, 0); }
+  if (d.rt) { P.tab = d.rt; P.page = null; if (d.rt === 'feed' && t.closest('#rtabs')) { P.feed = null; P.follows = null; } if (d.rt === 'feedback' && t.closest('#rtabs')) P.fb = null; if (d.rt === 'activity' && t.closest('#rtabs')) loadActivity(); if (d.rt === 'together' && t.closest('#rtabs')) P.groups = null; if (d.rt === 'discover' && Date.now() - P.fresh > 12e4) { P.recent = P.match = P.same = P.picks = null; P.fresh = Date.now(); } draw(); scrollTo(0, 0); }
   if ('person' in d) openPerson(uid, name); if ('follow' in d) follow(uid || P.page.uid, name || P.page.name); if ('unfollow' in d) unfollow(uid || P.page.uid);
   if ('more' in d) moreSheet(uid, name, c.dataset.rid, find()?.text || P.page?.info?.bio || '');
   if ('reveal' in d) { t.previousElementSibling.hidden = false; t.remove(); }

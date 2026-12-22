@@ -87,9 +87,9 @@ async function loadActivity() {
 }
 const invites = () => (P.groups || []).filter(x => !x.m.ok && !P.blocks?.has(x.g.uid));
 function dots() {
-  const fresh = (P.act || []).some(x => (x.at?.toMillis?.() || 0) > D.seen && !P.blocks?.has(x.uid)), inv = invites().length > 0, on = !!user && (fresh || inv || P.requests.length > 0);
+  const fresh = (P.act || []).some(x => (x.at?.toMillis?.() || 0) > D.seen && !P.blocks?.has(x.uid)), inv = invites().length > 0, on = !!user && (fresh || inv || P.requests.length > 0 || P.newF);
   const n = $('nav').querySelector('[data-v=readers]'); n.classList.toggle('dot', on); n.setAttribute('aria-label', on ? 'Readers, something new' : 'Readers');
-  for (const b of $('rtabs').children) b.classList.toggle('dot', { activity: fresh, together: inv, feed: P.requests.length > 0 }[b.dataset.rt] || false);
+  for (const b of $('rtabs').children) b.classList.toggle('dot', { activity: fresh, together: inv, feed: P.requests.length > 0, feedback: P.newF }[b.dataset.rt] || false);
 }
 function activityTab() {
   if (!P.act) { loadActivity(); return '<p class="soft">Loading…</p>'; }
@@ -118,19 +118,20 @@ const SHELF = ['One you’ve owned the longest', 'One a friend gave you', 'The s
 const myBook = g => all().find(([, b]) => slug(b) === g.book.key) || same(g.book);
 const picksOf = id => D.picks[id]?.m || {};
 const pickDone = (id, i) => D.books[picksOf(id)[i]]?.status === 'finished';
-const myN = ({ g, m }) => g.kind === 'challenge' ? g.prompts.filter((_, i) => pickDone(g.id, i)).length : (b => b ? b.status === 'finished' ? 100 : b.progress : m?.n || 0)(myBook(g)?.[1]);
+const myN = ({ g, m }) => g.kind === 'challenge' ? g.prompts.filter((_, i) => pickDone(g.id, i)).length : !g.book?.key ? 0 : (b => b ? b.status === 'finished' ? 100 : b.progress : m && !stale(g, m) ? m.n : 0)(myBook(g)?.[1]);
 async function loadGroups() {
   const M = await rows(F.query(col('members'), F.where('uid', '==', user.uid), F.limit(50)));
   P.groups = (await Promise.all(M.map(async m => { const d = await F.getDoc(ref('groups', m.gid)).catch(() => null); return d?.exists() ? { m, g: { ...d.data(), id: m.gid } } : null; }))).filter(Boolean).sort((a, b) => byTime(a.g, b.g)); pushGroups().catch(() => {});
 }
 // Tells the group how far along you are
-async function pushGroups() { for (const x of P.groups || []) { const n = myN(x); if (x.m.ok && n !== x.m.n) { await F.updateDoc(ref('members', x.m.id), { n, at: F.serverTimestamp() }); x.m.n = n; } } }
-const groupRow = x => { const n = myN(x), T = x.g.kind === 'challenge' ? x.g.prompts.length : 100; return `<button class="grp" data-group="${esc(x.g.id)}">${x.g.kind === 'buddy' ? `<span>${coverPic({ ...x.g.book, cover: goodCover(x.g.book.cover) })}</span>` : ''}<span><b class="ti">${esc(x.g.title)}</b><span class="bar"><i style="width:${T ? n / T * 100 : 0}%"></i></span><span class="soft small">${T === 100 && x.g.kind === 'buddy' ? n + '% read' : `${n} of ${T} done`}</span></span></button>`; };
+async function pushGroups() { for (const x of P.groups || []) { const n = myN(x); if (x.m.ok && (n !== x.m.n || x.g.book?.key && stale(x.g, x.m))) { await F.updateDoc(ref('members', x.m.id), { n, at: F.serverTimestamp() }); x.m.n = n; x.m.at = null; } } }
+const groupRow = x => { const n = myN(x), T = x.g.kind === 'challenge' ? x.g.prompts.length : 100, club = x.g.kind === 'club'; return `<button class="grp" data-group="${esc(x.g.id)}">${x.g.book?.key ? `<span>${coverPic({ ...x.g.book, cover: goodCover(x.g.book.cover) })}</span>` : ''}<span><b class="ti">${esc(x.g.title)}</b><span class="bar"><i style="width:${T ? n / T * 100 : 0}%"></i></span><span class="soft small">${club ? x.g.book?.key ? esc(x.g.book.title) + ', ' + n + '%' + (x.g.due ? '. ' + dueText(x.g.due) : '') : 'No book yet' : x.g.kind === 'buddy' ? n + '% read' : `${n} of ${T} done`}</span></span></button>`; };
 function togetherTab() {
   if (!P.groups) { loadGroups().catch(e => { P.groups = []; toast(say(e)); }).then(() => { draw(); dots(); }); return '<p class="soft">Loading…</p>'; }
-  const I = invites(), J = P.groups.filter(x => x.m.ok), B = J.filter(x => x.g.kind === 'buddy'), H = J.filter(x => x.g.kind === 'challenge');
-  return (I.length ? `<section class="block"><h2>Invites</h2>${I.map(x => `<div class="person" style="align-items:center"><span>@${esc(x.g.user)} invited you to ${x.g.kind === 'buddy' ? 'read' : 'the challenge'} <b>${esc(x.g.title)}</b></span><span class="row"><button class="go" data-group="${esc(x.g.id)}">See it</button><button data-leave="${esc(x.g.id)}">No thanks</button></span></div>`).join('')}</section>` : '')
+  const I = invites(), J = P.groups.filter(x => x.m.ok), B = J.filter(x => x.g.kind === 'buddy'), H = J.filter(x => x.g.kind === 'challenge'), K = J.filter(x => x.g.kind === 'club');
+  return (I.length ? `<section class="block"><h2>Invites</h2>${I.map(x => `<div class="person" style="align-items:center"><span>@${esc(x.g.user)} invited you to ${{ buddy: 'read', club: 'the book club', challenge: 'the challenge' }[x.g.kind]} <b>${esc(x.g.title)}</b></span><span class="row"><button class="go" data-group="${esc(x.g.id)}">See it</button><button data-leave="${esc(x.g.id)}">No thanks</button></span></div>`).join('')}</section>` : '')
     + `<section class="block"><h2>Buddy reads</h2>${B.map(groupRow).join('') || '<p class="soft">Read the same book with someone. Notes stay hidden until you reach that spot.</p>'}<div style="margin-top:14px"><button class="go" data-do="newbuddy">Start a buddy read</button></div></section>
+    <section class="block"><h2>Book clubs</h2>${K.map(groupRow).join('') || '<p class="soft">Suggest books, vote on the next one and talk about it chapter by chapter.</p>'}<div style="margin-top:14px"><button class="go" data-do="newclub">Start a book club</button></div></section>
     <section class="block"><h2>Challenges</h2>${H.map(groupRow).join('') || '<p class="soft">Set a list of prompts, like 12 books in 12 genres, and see how everyone’s doing.</p>'}<div style="margin-top:14px"><button class="go" data-do="newchallenge">Start a challenge</button></div></section>
     <section class="block"><h2>Got an invite link?</h2><form id="plf" class="row"><input id="pl1" placeholder="Paste it here" aria-label="Invite link" autocomplete="off" autocapitalize="none"><button>Open</button></form></section>`;
 }
@@ -161,12 +162,13 @@ async function openGroup(gid) {
   try {
     if (!P.groups) await loadGroups(); const x = P.groups.find(x => x.g.id === gid);
     if (x) { p.g = x.g; p.m = x.m; } else { const d = await F.getDoc(ref('groups', gid)); if (!d.exists()) { p.gone = true; return; } p.g = { ...d.data(), id: gid }; }
-    if (p.m) { [p.people, p.notes] = await Promise.all([rows(F.query(col('members'), F.where('gid', '==', gid), F.limit(50))), p.m.ok ? rows(F.query(col('notes'), F.where('gid', '==', gid), F.limit(300))) : []]); pushGroups().catch(() => {}); }
+    if (p.m) { [p.people, p.notes] = await Promise.all([rows(F.query(col('members'), F.where('gid', '==', gid), F.limit(50))), p.m.ok && p.g.kind !== 'club' ? rows(F.query(col('notes'), F.where('gid', '==', gid), F.limit(300))) : []]); if (p.m.ok && p.g.kind === 'club') await loadClub(p); pushGroups().catch(() => {}); }
   } catch (e) { p.gone = !p.g; toast(say(e)); } finally { if (P.page === p) draw(); }
 }
 function groupPage() {
   const p = P.page, g = p.g, back = '<button class="link" data-do="readback">Back</button>';
   if (p.gone) return back + '<p class="soft" style="margin-top:16px">This isn’t available anymore.</p>'; if (!g) return back + '<p class="soft" style="margin-top:16px">Loading…</p>';
+  if (g.kind === 'club') return clubPage();
   const buddy = g.kind === 'buddy', T = buddy ? 100 : g.prompts.length, mine = buddy ? myBook(g) : null, n = p.m?.ok ? myN({ g, m: p.m }) : 0;
   const head = `${back}<div class="${buddy ? 'rb' : ''}" style="margin:16px 0">${buddy ? `<span>${coverPic({ ...g.book, cover: goodCover(g.book.cover) })}</span>` : ''}<div><h2>${esc(g.title)}</h2><p class="soft">${buddy ? esc(g.book.author || '') + '<br>Buddy read' : plural(T, 'prompt')} started by @${esc(g.user)}</p></div></div>`;
   if (!p.m?.ok) return head + `<div class="panel empty"><p>${buddy ? 'Everyone here sees how far you’ve read. Notes stay hidden until you reach them.' : 'Everyone here sees your username and how many prompts you’ve finished.'}</p><div class="row"><button class="go" data-do="joingroup">Join</button>${p.m ? `<button data-leave="${esc(g.id)}">No thanks</button>` : ''}</div></div>`;
@@ -185,20 +187,21 @@ const joinGroup = () => act(async () => {
   if (p.m) await F.updateDoc(ref('members', id), { ok: true, n: 0, at }); else await F.setDoc(ref('members', id), { gid: g.id, uid: user.uid, user: me.username, by: user.uid, ok: true, n: 0, at });
   if (g.kind === 'buddy') addBuddyBook(g); P.groups = null; P.page = p.back; await openGroup(g.id); dots();
 });
-function addBuddyBook(g = P.page.g) { const m = myBook(g); if (!m) { add({ ...g.book, cover: goodCover(g.book.cover) }, 'reading'); toast('Added ' + g.title + ' to your library.'); } else if (['want', 'owned'].includes(m[1].status)) save(m[0], { status: 'reading' }); }
+function addBuddyBook(g = P.page.g) { const m = myBook(g); if (!m) { add({ ...g.book, cover: goodCover(g.book.cover) }, 'reading'); toast('Added ' + g.book.title + ' to your library.'); } else if (['want', 'owned'].includes(m[1].status)) save(m[0], { status: 'reading' }); }
 async function leaveGroup(gid) {
   const x = P.groups?.find(x => x.g.id === gid); if (!x) return; const own = x.g.uid === user.uid;
   if (x.m.ok && !await ask(own ? 'Delete this for everyone?' : 'Leave ' + x.g.title + '?', own ? 'The group and its notes go away for good. Books in your library stay.' : 'Your books stay in your library. You’d need a new invite to come back.', own ? 'Delete' : 'Leave')) return;
-  act(async () => { own ? await wipeGroup(gid) : await F.deleteDoc(ref('members', x.m.id)); P.groups = P.groups.filter(y => y !== x); if (P.page?.gid === gid) P.page = P.page.back; dots(); }, x.m.ok ? own ? 'Deleted.' : 'You left.' : '');
+  act(async () => { if (own) await wipeGroup(gid); else { if (x.g.kind === 'club') await F.deleteDoc(ref('votes', x.m.id)).catch(() => {}); await F.deleteDoc(ref('members', x.m.id)); } P.groups = P.groups.filter(y => y !== x); if (P.page?.gid === gid) P.page = P.page.back; dots(); }, x.m.ok ? own ? 'Deleted.' : 'You left.' : '');
 }
 async function wipeGroup(gid) {
-  const L = [...(await rows(F.query(col('notes'), F.where('gid', '==', gid), F.limit(400)))).map(x => ['notes', x.id]), ...(await rows(F.query(col('members'), F.where('gid', '==', gid), F.limit(200)))).map(x => ['members', x.id])];
+  const more = await Promise.all(['suggest', 'votes'].map(async c => (await rows(F.query(col(c), F.where('gid', '==', gid), F.limit(400))).catch(() => [])).map(x => [c, x.id])));
+  const L = [...more.flat(), ...(await rows(F.query(col('notes'), F.where('gid', '==', gid), F.limit(400)))).map(x => ['notes', x.id]), ...(await rows(F.query(col('members'), F.where('gid', '==', gid), F.limit(200)))).map(x => ['members', x.id])];
   for (let i = 0; i < L.length; i += 200) { const b = F.writeBatch(db); L.slice(i, i + 200).forEach(p => b.delete(ref(...p))); await b.commit(); } await F.deleteDoc(ref('groups', gid));
 }
 function inviteSheet() {
   const p = P.page, g = p.g, inn = new Set((p.people || []).map(x => x.uid)), L = g.uid === user.uid ? P.followers.filter(f => !inn.has(f.from)) : [];
   sheet(`<div class="step" style="min-height:0">${sheetTop('Invite someone')}${L.length ? '<h3>Your followers</h3>' + L.map(f => `<div class="person"><span>${face(f.fromUser)}@${esc(f.fromUser)}</span><button data-inv="${esc(f.from)}" data-nm="${esc(f.fromUser)}">Invite</button></div>`).join('') : ''}<button class="big" id="gl">Send a link</button><p class="soft small">Anyone with the link and an account can join.</p></div>`);
-  $('gl').onclick = () => sendLink(g.kind === 'buddy' ? 'Read ' + g.title + ' with me on Verso' : 'Join my reading challenge on Verso: ' + g.title, HOME + '?g=' + g.id);
+  $('gl').onclick = () => sendLink(g.kind === 'buddy' ? 'Read ' + g.title + ' with me on Verso' : g.kind === 'club' ? 'Join my book club on Verso: ' + g.title : 'Join my reading challenge on Verso: ' + g.title, HOME + '?g=' + g.id);
   $('sb').querySelectorAll('[data-inv]').forEach(b => b.onclick = async () => {
     b.disabled = true; try { need(); const m = { gid: g.id, uid: b.dataset.inv, user: b.dataset.nm, by: user.uid, ok: false, n: 0, at: F.serverTimestamp() }; await F.setDoc(ref('members', g.id + '_' + m.uid), m); (p.people ||= []).push({ ...m, id: g.id + '_' + m.uid }); b.textContent = 'Invited'; draw(); } catch (e) { b.disabled = false; toast(say(e)); }
   });
