@@ -6,7 +6,7 @@ const fs = require('node:fs'), path = require('node:path'), vm = require('node:v
 // search.js is a plain browser script, so load it into a small sandbox
 const box = { setTimeout, clearTimeout, AbortController, console };
 vm.createContext(box);
-vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'search.js'), 'utf8') + '\n;Object.assign(this, { squash, splitTitle, bookKey, near, score, mergeBooks, moodsFrom, soon });', box);
+vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'search.js'), 'utf8') + '\n;Object.assign(this, { squash, splitTitle, bookKey, near, score, mergeBooks, moodsFrom, soon, sameBook });', box);
 const plain = x => JSON.parse(JSON.stringify(x));
 
 test('splitTitle pulls out the series and number', () => {
@@ -36,4 +36,11 @@ test('dark holiday books are not called cozy', () => {
 });
 test('soon keeps only future dates', () => {
   assert.equal(box.soon('2001-01-01T08:00:00Z'), ''); assert.equal(box.soon('2999-01-01T08:00:00Z'), '2999-01-01'); assert.equal(box.soon(), '');
+});
+test('sameBook accepts subtitles and typos but not box sets', () => {
+  const a = { title: 'The Housemaid', author: 'Freida McFadden' };
+  assert.ok(box.sameBook(a, { title: 'The Housemaid: An absolutely addictive thriller', author: 'Freida McFadden' }));
+  assert.ok(box.sameBook({ title: 'Haunting Adeline', author: 'H.D. Carlton' }, { title: 'Hauting Adeline', author: 'H. D. Carlton' }));
+  assert.ok(!box.sameBook(a, { title: "The Housemaid's Secret", author: 'Freida McFadden' }));
+  assert.ok(!box.sameBook(a, { title: 'The Housemaid', author: 'Someone Else' }));
 });
