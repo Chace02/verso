@@ -199,3 +199,25 @@ async function shareSheet(kind, id) {
     else { const a = document.createElement('a'); a.href = u; a.download = shareFile.name; a.click(); }
   };
 }
+
+/* ---------- Choosing a cover by hand ---------- */
+async function coverSheet() {
+  const id = cur, b = D.books[id]; $('dlg').close();
+  const head = '<div class="bh" style="grid-template-columns:minmax(0,1fr) auto"><h2>Choose a cover</h2><button data-do="close">Close</button></div>', own = '<button id="cv-own" class="big">Use my own photo</button>';
+  const set = c => { $('sheet').close(); save(id, { cover: c, v: 3 }, 'Cover changed.'); openBook(id); };
+  const wire = () => { $('cv-own').onclick = () => ownCover(set); $('sb').querySelectorAll('[data-c]').forEach(x => x.onclick = () => set(x.dataset.c)); };
+  sheet(head + '<p class="soft">Looking for covers…</p>' + own); wire();
+  const L = await coverChoices(b).catch(() => []); if (!$('sheet').open || !$('cv-own')) return;
+  sheet(head + (L.length ? `<div class="grid">${L.map(c => `<button class="cover" data-c="${esc(c)}" aria-label="Use this cover" style="background:${tint(b.title)}"><img src="${esc(c)}" alt=""></button>`).join('')}</div>` : '<p>The catalogs don’t have a cover for this one. Take a photo of yours instead.</p>') + own); wire();
+}
+function ownCover(done) {
+  const f = document.createElement('input'); f.type = 'file'; f.accept = 'image/*';
+  f.onchange = async () => {
+    try {
+      const i = new Image(); i.src = URL.createObjectURL(f.files[0]); await i.decode();
+      const c = document.createElement('canvas'), k = Math.min(1, 320 / i.naturalWidth, 480 / i.naturalHeight); c.width = i.naturalWidth * k; c.height = i.naturalHeight * k; // kept small to save space
+      c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); done(c.toDataURL('image/jpeg', .72));
+    } catch (e) { toast('That photo couldn’t be read. Try another one.'); }
+  };
+  f.click();
+}

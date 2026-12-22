@@ -125,15 +125,36 @@ async function seriesBooks(name) {
   return [...by.values()].sort((a, b) => a.no - b.no);
 }
 
-// Look up one known book, to fill in a missing cover, page count or series
+// Looser than bookKey: allows subtitles, small typos and initials, but not box sets or summaries
+function sameBook(a, b) {
+  if (bookKey(a) === bookKey(b)) return true;
+  if (/graphic novel|study guide|summary|workbook|box(ed)? set|collection|coloring|books? \d+ ?- ?\d+/i.test(b.title) && !/graphic|guide|set|collection|color/i.test(a.title)) return false;
+  const last = x => squash(String(x.author || '').split(/,|&| and /)[0]).split(' ').pop() || '';
+  if (last(a) && last(b) && !near(last(a), last(b))) return false;
+  const t = x => squash(String(x.title).split(/[:(]/)[0]).replace(/^(the|a|an) /, '').split(' '), [p, q] = [t(a), t(b)];
+  return p.length === q.length && p.every((w, i) => near(w, q[i]));
+}
+
+// Look up one known book, to fill in a missing cover, page count or series.
+// Gives back { book, busy }. busy means a catalog refused or timed out, so "nothing found" can't be trusted yet.
 async function lookUp(book) {
-  const same = b => bookKey(b) === bookKey(book), q = squash(book.title + ' ' + book.author);
-  const [o, a] = await Promise.all([openLibrary(q, 5, true).catch(() => []), apple(q, 'ebook', 5).catch(() => [])]);
-  const hit = o.find(same), art = a.find(same);
-  if (!hit && !art) return (await apple(q, 'audiobook', 5).catch(() => [])).find(same) || null;
-  if (!hit) return art;
+  let busy = false; const ask = p => p.catch(() => { busy = true; return []; }), pick = l => l.find(b => sameBook(book, b) && b.cover) || l.find(b => sameBook(book, b));
+  const q = squash(String(book.title).split(/[:(]/)[0] + ' ' + String(book.author).split(',')[0]);
+  let hit = pick(await ask(openLibrary(q, 8, true)));
+  if (!hit?.cover && book.isbn) { const x = (await ask(openLibrary('isbn:' + book.isbn, 1, true)))[0]; if (x) hit = { ...x, ...(hit || {}), cover: hit?.cover || x.cover }; }
+  let art = pick(await ask(apple(q, 'ebook', 8)));
+  if (!hit?.cover && !art?.cover) { await new Promise(r => setTimeout(r, 3000)); art = pick(await ask(apple(q, 'audiobook', 8))) || art; }
+  if (!hit) return { book: art || null, busy };
   const fresh = !hit.year || +hit.year >= new Date().getFullYear();
-  return { ...hit, cover: art?.cover || hit.cover, moods: [...new Set([...hit.moods, ...(art?.moods || [])])], release: fresh ? art?.release || '' : '' };
+  return { busy, book: { ...hit, cover: art?.cover || hit.cover, moods: [...new Set([...(hit.moods || []), ...(art?.moods || [])])], release: fresh ? art?.release || '' : '' } };
+}
+
+// Every cover the catalogs have for a book, for choosing one by hand
+async function coverChoices(book) {
+  const q = squash(String(book.title).split(/[:(]/)[0] + ' ' + String(book.author).split(',')[0]);
+  const l = await Promise.allSettled([apple(q, 'ebook', 12), openLibrary(q, 20), apple(q, 'audiobook', 8)]);
+  const words = squash(book.title).split(' ');
+  return [...new Set(l.flatMap(x => x.value || []).filter(b => b.cover && (sameBook(book, b) || words.every(w => squash(b.title).split(' ').some(h => near(w, h))))).map(b => b.cover))].slice(0, 18);
 }
 
 // Finds the book for a scanned barcode

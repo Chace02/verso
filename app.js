@@ -35,11 +35,14 @@ const GUIDE = {
   ]
 };
 
+// A cover is a web address, or a small photo taken on the phone
+const okCover = c => typeof c === 'string' && c.length < 9e4 && /^(https:\/\/|data:image\/jpeg;base64,[A-Za-z0-9+/=]+$)/.test(c) ? c : '';
+
 // Makes sure any book, even from a backup file, has safe and complete fields
 function tidy(b) {
   return {
     title: txt(b.title, 200), author: txt(b.author, 200), series: txt(b.series, 120), no: txt(b.no, 6), year: txt(b.year, 6), pages: num(+b.pages, 0, 20000) || 0,
-    cover: /^https:\/\//.test(b.cover) ? b.cover : '', status: ST[b.status] ? b.status : 'want', source: txt(b.source, 40),
+    cover: okCover(b.cover), isbn: /^97[89]\d{10}$/.test(b.isbn) ? b.isbn : '', status: ST[b.status] ? b.status : 'want', source: txt(b.source, 40),
     rating: num(b.rating, 0, 5), spice: num(b.spice, 0, 5), tags: (Array.isArray(b.tags) ? b.tags : []).map(t => txt(t, 30)).slice(0, 40),
     review: txt(b.review, 8000), quotes: (Array.isArray(b.quotes) ? b.quotes : []).map(q => txt(q, 1500)).slice(0, 200), dnf: txt(b.dnf, 300),
     progress: num(+b.progress, 0, 100) || 0, started: date(b.started), finished: date(b.finished), reads: (Array.isArray(b.reads) ? b.reads : []).filter(date),
@@ -108,7 +111,8 @@ const tint = t => GREENS[[...String(t)].reduce((h, c) => (h * 31 + c.charCodeAt(
 const art = b => `<span>${esc(b.title)}</span>${b.cover ? `<img src="${esc(b.cover)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}`;
 const coverBtn = (id, b) => `<button class="cover" data-open="${esc(id)}" style="background:${tint(b.title)}" aria-label="${esc(b.title)}">${art(b)}</button>`;
 const coverPic = b => `<span class="cover" style="background:${tint(b.title)}" aria-hidden="true">${art(b)}</span>`;
-addEventListener('error', e => { if (e.target.tagName === 'IMG') e.target.remove(); }, true); // missing cover: show the drawn one
+addEventListener('error', e => { if (e.target.tagName === 'IMG') badCover(e.target); }, true); // missing cover: show the drawn one
+document.addEventListener('load', e => { if (e.target.tagName === 'IMG' && e.target.closest('.cover') && e.target.naturalWidth < 20) badCover(e.target); }, true);
 const stars = b => `<span class="st" style="--p:${(b.rating || 0) * 20}%" role="img" aria-label="${rated(b) ? b.rating + ' stars' : 'Not rated'}">★★★★★</span>`;
 const opts = (o, v) => Object.entries(o).map(([k, t]) => `<option value="${esc(k)}"${k === String(v) ? ' selected' : ''}>${esc(t)}</option>`).join('');
 const srcOpts = v => opts({ '': 'Choose', ...Object.fromEntries([...new Set([...SRC, ...all().map(([, b]) => b.source).filter(Boolean)])].map(s => [s, s])), '+other': 'Somewhere else' }, v || '');
@@ -133,22 +137,39 @@ function seriesList() {
 const nextRow = s => { const n = s.next, b = n.own?.[1] || n.h; return `<div class="next" data-k="${esc(s.k)}">${n.own ? coverBtn(n.own[0], b) : coverPic(b)}<div><b>${esc(b.title)}</b><br><span class="soft small">Next in ${esc(s.name)}</span></div>${n.own ? `<button data-start="${esc(n.own[0])}">Start</button>` : '<button data-wantnext>Want it</button>'}</div>`; };
 
 /* Quietly fills in missing covers and series lists, one at a time so the free catalogs are not flooded */
-let filling = false;
+let filling = false; const tries = {}, deadCovers = new Set();
+const needsCover = ([id, b]) => !b.cover && b.v < 3 && (tries[id] || 0) < 3;
 async function backfill() {
   if (filling || !navigator.onLine) return; filling = true;
   try {
-    for (;;) {
-      const job = all().find(([, b]) => b.v < 2 || ((!b.cover || !b.pages || waiting(b)) && Date.now() - b.looked > 14 * DAY)), ser = !job && seriesList().find(s => Date.now() - (D.series[s.k]?.at || 0) > 30 * DAY);
+    for (let n = 1; ; n++) {
+      let wait = 4000;
+      const list1 = seriesList().find(s => Date.now() - (D.series[s.k]?.at || 0) > 30 * DAY);
+      const job = list1 && n % 3 === 0 ? null : all().find(needsCover) || all().find(([id, b]) => (tries[id] || 0) < 3 && (b.v < 2 || ((!b.cover || !b.pages || waiting(b)) && Date.now() - b.looked > 14 * DAY)));
+      const ser = !job && list1; // every third turn goes to a series list, so they don't wait behind a big import
       if (job) {
-        const [id, b] = job, h = await lookUp(b), now = D.books[id];
-        if (now) { D.books[id] = { ...now, looked: Date.now(), v: 2, moods: h?.moods?.length ? h.moods : now.moods, release: h?.release || now.release, cover: now.cover || h?.cover || '', pages: now.pages || h?.pages || 0, series: now.series || h?.series || '', no: now.no || (now.series ? '' : h?.no) || '', year: now.year || String(h?.year || '') }; }
+        const [id, b] = job, { book: h, busy } = await lookUp(b), now = D.books[id];
+        tries[id] = (tries[id] || 0) + 1;
+        if (now) {
+          // Only call it settled if every catalog really answered
+          const settled = !busy || !!(now.cover || h?.cover);
+          D.books[id] = { ...now, looked: settled ? Date.now() : now.looked, v: settled ? 3 : now.v, moods: h?.moods?.length ? h.moods : now.moods, release: h?.release || now.release, cover: now.cover || h?.cover || '', pages: now.pages || h?.pages || 0, series: now.series || h?.series || '', no: now.no || (now.series ? '' : h?.no) || '', year: now.year || String(h?.year || '') };
+        }
+        if (busy) wait = 45000; // told to slow down, so give the catalogs a rest
       } else if (ser) {
         const list = await seriesBooks(ser.name).catch(() => null);
         D.series[ser.k] = { at: list ? Date.now() : Date.now() - 29 * DAY, books: list || D.series[ser.k]?.books || [] };
       } else break;
-      store(); draw(); await new Promise(r => setTimeout(r, 3500));
+      store(); draw(); await new Promise(r => setTimeout(r, wait));
     }
-  } finally { filling = false; }
+  } finally { filling = false; draw(); }
+}
+// A cover address that doesn't load, or loads as a blank dot, is looked up again
+function badCover(img) {
+  const src = img.getAttribute('src'); img.remove();
+  if (!navigator.onLine || deadCovers.has(src) || !src.startsWith('https:')) return; deadCovers.add(src);
+  let n = 0; for (const [id, b] of all()) if (b.cover === src) { D.books[id] = { ...b, cover: '', v: 2 }; n++; }
+  if (n) { store(); backfill(); }
 }
 
 /* ---------- Screens ---------- */
@@ -214,7 +235,8 @@ function drawLibrary() {
   const q = squash($('flt').value), so = $('sort').value;
   const rows = B.filter(([, b]) => (tab === 'all' || b.status === tab) && (!$('src').value || b.source === $('src').value) && (!q || squash([b.title, b.author, b.series, b.tags.join(' '), b.review].join(' ')).includes(q)))
     .sort(([, a], [, b]) => so === 'rating' ? (b.rating ?? -1) - (a.rating ?? -1) : so === 'title' ? a.title.localeCompare(b.title) : so === 'author' ? a.author.localeCompare(b.author) : b.touched - a.touched);
-  $('list').innerHTML = rows.length ? `<div class="grid">${rows.map(([id, b]) => `<div class="cell">${coverBtn(id, b)}<p>${esc(b.title)}</p>${rated(b) ? stars(b) + ' <small>' + b.rating + '</small>' : `<small>${ST[b.status]}</small>`}</div>`).join('')}</div>`
+  const left = filling ? all().filter(needsCover).length : 0;
+  $('list').innerHTML = rows.length ? (left ? `<p class="soft small" style="margin-bottom:14px">Finding covers, ${left} to go. Keep Verso open and they’ll fill in.</p>` : '') + `<div class="grid">${rows.map(([id, b]) => `<div class="cell">${coverBtn(id, b)}<p>${esc(b.title)}</p>${rated(b) ? stars(b) + ' <small>' + b.rating + '</small>' : `<small>${ST[b.status]}</small>`}</div>`).join('')}</div>`
     : `<div class="panel empty"><p>${B.length ? 'No books match.' : 'Your library is empty.'}</p>${B.length ? '' : '<button class="go" data-do="add">Find a book</button>'}</div>`;
 }
 $('tabs').onclick = e => { const t = e.target.closest('[data-tab]'); if (t) { tab = t.dataset.tab; draw(); } };
@@ -261,7 +283,7 @@ document.addEventListener('click', e => {
   if (d.allread) return readAll(d.allread);
   if (d.timer) return startTimer(d.timer);
   if ('mood' in d) return pickMood(d.mood);
-  if (d.do) ({ add: () => { $('sheet').close(); go('add'); }, settings, goal: goalSheet, pick, backup, install: async () => { const e = installEvent; installEvent = null; e?.prompt(); if ((await e?.userChoice)?.outcome === 'accepted') skipInstall = true; draw(); }, scan, snap, stop: stopTimer, shareyear: () => shareSheet('year', year), sharebook: () => { const id = cur; $('dlg').close(); shareSheet('book', id); }, skip: () => { skipInstall = true; draw(); }, close: () => $('sheet').close(), restore: () => choose(restore), import: () => choose(importCSV), guide, unpath: () => { D.guide = null; store(); draw(); guide(); }, unguide: () => { D.guide = null; store(); draw(); }, back: () => step(-1), next: () => step(1), copy: copyLink, seeall: () => { $('sheet').close(); tab = 'all'; go('library'); } })[d.do]();
+  if (d.do) ({ add: () => { $('sheet').close(); go('add'); }, settings, goal: goalSheet, pick, backup, install: async () => { const e = installEvent; installEvent = null; e?.prompt(); if ((await e?.userChoice)?.outcome === 'accepted') skipInstall = true; draw(); }, scan, snap, stop: stopTimer, shareyear: () => shareSheet('year', year), sharebook: () => { const id = cur; $('dlg').close(); shareSheet('book', id); }, cover: coverSheet, skip: () => { skipInstall = true; draw(); }, close: () => $('sheet').close(), restore: () => choose(restore), import: () => choose(importCSV), guide, unpath: () => { D.guide = null; store(); draw(); guide(); }, unguide: () => { D.guide = null; store(); draw(); }, back: () => step(-1), next: () => step(1), copy: copyLink, seeall: () => { $('sheet').close(); tab = 'all'; go('library'); } })[d.do]();
 });
 $('home').addEventListener('input', e => { if ('prog' in e.target.dataset) { sliding = true; e.target.closest('.now').querySelector('.pct').textContent = e.target.value + '%'; } });
 $('home').addEventListener('change', e => { if ('prog' in e.target.dataset) { sliding = false; e.target.blur(); save(e.target.closest('.now').dataset.id, { progress: +e.target.value }); } });
@@ -422,11 +444,12 @@ function runImport(rows, sg, source) {
     const shelves = String(r.Bookshelves || r.Shelves || r.Tags || '').split(',').map(x => x.trim()).filter(Boolean);
     const shelf = plain(sg ? r['Read Status'] : r['Exclusive Shelf'] || shelves.find(x => MAP[plain(x)]));
     let status = MAP[shelf] || 'want'; if (status === 'want' && (source || +r['Owned Copies'] > 0 || /^yes$/i.test(r['Owned?']))) status = 'owned';
-    const h = { ...s, author: String(r.Author || r.Authors || '').split(',')[0].replace(/\s+/g, ' ').trim() }, stars = +(sg ? r['Star Rating'] : r['My Rating']) || 0, fin = status === 'finished' ? day(r['Date Read'] || r['Last Date Read']) : '';
+    const isbn = String(r.ISBN13 || r['ISBN/UID'] || '').replace(/\D/g, '');
+    const h = { ...s, isbn, author: String(r.Author || r.Authors || '').split(',')[0].replace(/\s+/g, ' ').trim() }, stars = +(sg ? r['Star Rating'] : r['My Rating']) || 0, fin = status === 'finished' ? day(r['Date Read'] || r['Last Date Read']) : '';
     const review = String(r['My Review'] || r.Review || '').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '');
     const id = have.get(bookKey(h));
     if (id) {
-      const b = D.books[id], n = { ...b, source: b.source || source, rating: b.rating ?? (stars || null), review: b.review || review, finished: b.finished || (b.status === 'finished' ? fin : ''), status: b.status === 'want' && source ? 'owned' : b.status };
+      const b = D.books[id], n = { ...b, isbn: b.isbn || isbn, source: b.source || source, rating: b.rating ?? (stars || null), review: b.review || review, finished: b.finished || (b.status === 'finished' ? fin : ''), status: b.status === 'want' && source ? 'owned' : b.status };
       if (JSON.stringify(n) !== JSON.stringify(b)) { D.books[id] = tidy(n); filled++; }
       continue;
     }
