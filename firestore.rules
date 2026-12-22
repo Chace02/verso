@@ -191,7 +191,7 @@ service cloud.firestore {
     match /feedback/{id} {
       allow read: if on() && (resource.data.kind == 'idea' || resource.data.uid == me() || admin());
       allow create: if canPost() && okFeedback(request.resource.data);
-      allow update: if (admin() && moved(['status', 'answer']) && request.resource.data.status in ['', 'planned', 'done', 'no'] && text(request.resource.data.answer, 500)) || (on() && voteStep());
+      allow update: if (admin() && moved(['status', 'answer', 'answered']) && request.resource.data.get('answered', request.time) == request.time && request.resource.data.status in ['', 'planned', 'done', 'no'] && text(request.resource.data.answer, 500)) || (on() && voteStep());
       allow delete: if on() && (resource.data.uid == me() || admin());
       function moved(k) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(k); }
       function voteStep() {
@@ -213,18 +213,19 @@ service cloud.firestore {
       allow read: if on() && (resource.data.from == me() || resource.data.to == me());
       allow create: if canPost() && okFollow(request.resource.data);
       // Only the person being followed can approve
-      allow update: if on() && resource.data.to == me() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ok']) && request.resource.data.ok == true;
+      allow update: if on() && resource.data.to == me() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ok', 'okAt']) && request.resource.data.ok == true && request.resource.data.get('okAt', request.time) == request.time;
       allow delete: if on() && (resource.data.from == me() || resource.data.to == me());
       function okFollow(d) {
-        return d.keys().hasOnly(['from', 'to', 'fromUser', 'toUser', 'priv', 'ok']) && d.from == me() && d.to is string && d.to != me() && id == me() + '_' + d.to
+        return d.keys().hasOnly(['from', 'to', 'fromUser', 'toUser', 'priv', 'ok', 'at']) && (!('at' in d) || d.at == request.time) && d.from == me() && d.to is string && d.to != me() && id == me() + '_' + d.to
           && d.fromUser == profile(me()).username && d.toUser == profile(d.to).username
           && d.priv == profile(d.to).private && d.ok == !profile(d.to).private
           && !exists(/databases/$(db)/documents/users/$(d.to)/blocks/$(me()));
       }
     }
 
-    // Reports can be sent but never read by the app. The owner reads them in the console.
+    // Only Verso's owner can read reports
     match /reports/{id} {
+      allow read, delete: if admin();
       allow create: if canPost() && request.resource.data.keys().hasOnly(['by', 'what', 'user', 'reason', 'text', 'at']) && request.resource.data.by == me()
         && text(request.resource.data.what, 200) && text(request.resource.data.user, 20) && text(request.resource.data.reason, 100) && text(request.resource.data.text, 4000) && request.resource.data.at == request.time;
     }
