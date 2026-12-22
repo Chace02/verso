@@ -4,7 +4,7 @@
 const FIREBASE = { apiKey: 'AIzaSyD1tGXCtAuqG_N9H7n_fgVY2JLQtKwzw0w', authDomain: 'verso-reading.firebaseapp.com', projectId: 'verso-reading', appId: '1:30245249010:web:ab30fdf10f6314caa4d56b' };
 const CONTACT = 'hidden@example.com', LOCAL = location.hostname === '127.0.0.1';
 let F = null, auth, db, user = null, me = null, booting = null, authReady = null;
-const P = { tab: 'feed', page: null, follows: null, requests: [], followers: [], blocks: null, feed: null, recent: null, match: null, same: null, likes: null, act: null, groups: null, lists: null, picks: null, fb: null, fvotes: null, admin: null, newF: false, link: null, fresh: 0, msg: '', mode: 'up' };
+const P = { tab: 'feed', page: null, follows: null, requests: [], followers: [], blocks: null, feed: null, recent: null, match: null, same: null, likes: null, act: null, groups: null, lists: null, picks: null, fb: null, fvotes: null, admin: null, newF: false, gnotes: null, myfb: null, reports: null, allfb: null, link: null, fresh: 0, msg: '', mode: 'up' };
 
 const ref = (...p) => F.doc(db, ...p), col = (...p) => F.collection(db, ...p);
 const rows = async q => (await F.getDocs(q)).docs.map(d => ({ id: d.id, ...d.data() }));
@@ -19,7 +19,7 @@ function cloud() {
   })().catch(e => { booting = null; throw e; });
 }
 async function signedIn(u) {
-  const keep = P.page; user = u; me = null; Object.assign(P, { page: null, follows: null, requests: [], followers: [], blocks: null, feed: null, recent: null, match: null, same: null, found: null, q: '', likes: null, act: null, groups: null, lists: null, picks: null, fb: null, admin: null, newF: false }); if (keep?.lid) P.page = keep; dots();
+  const keep = P.page; user = u; me = null; Object.assign(P, { page: null, follows: null, requests: [], followers: [], blocks: null, feed: null, recent: null, match: null, same: null, found: null, q: '', likes: null, act: null, groups: null, lists: null, picks: null, fb: null, admin: null, newF: false, gnotes: null, myfb: null, reports: null, allfb: null }); if (keep?.lid) P.page = keep; dots();
   try { u ? localStorage.setItem('verso-in', '1') : localStorage.removeItem('verso-in'); } catch (e) { }
   if (!u) return;
   const d = await F.getDoc(ref('users', u.uid)); me = d.exists() ? d.data() : null;
@@ -57,7 +57,7 @@ async function syncNow() {
       D.cloudAt = m.at; if (JSON.stringify(D.books) !== had) D.dirty = true;
     }
     if (D.dirty || !m) {
-      D.dirty = false; const { books, goals, log, days, name, gone, daily, picks } = D, z = await squeeze(JSON.stringify({ books, goals, log, days, name, gone, daily, picks }), CompressionStream), n = Math.ceil(z.length / 9e5);
+      D.dirty = false; const { books, goals, log, days, name, gone, daily, picks, seen, nope } = D, z = await squeeze(JSON.stringify({ books, goals, log, days, name, gone, daily, picks, seen, nope }), CompressionStream), n = Math.ceil(z.length / 9e5);
       if (n > 8) throw Error('too big');
       const at = Date.now(), b = F.writeBatch(db); b.set(ref('libs', uid), { at, n });
       for (let i = 0; i < n; i++) b.set(ref('libs', uid, 'parts', String(i)), { b: F.Bytes.fromUint8Array(z.slice(i * 9e5, (i + 1) * 9e5)) });
@@ -131,8 +131,7 @@ function drawReaders() {
   if (P.link) setTimeout(useLink); loadLikes(); dots();
   const top = verified() ? '' : `<div class="nudge"><p>Confirm your email to post and follow. We sent a link to ${esc(user.email)}. Check spam if you don’t see it.</p><div class="row"><button class="go" data-do="checkmail">I’ve confirmed it</button><button data-do="sendmail">Send it again</button></div></div>`;
   if (P.page) return el.innerHTML = top + (P.page.cmp ? comparePage() : P.page.key ? bookPage() : P.page.gid ? groupPage() : personPage());
-  if (P.tab === 'activity') el.innerHTML = top + `<section class="block">${activityTab()}</section>`;
-  else if (P.tab === 'feedback') el.innerHTML = top + feedbackTab();
+  if (P.tab === 'feedback') el.innerHTML = top + feedbackTab();
   else if (P.tab === 'together') el.innerHTML = top + togetherTab();
   else if (P.tab === 'feed') {
     if (!P.feed) loadFeed();
@@ -245,7 +244,7 @@ async function act(fn, done) { try { await fn(); if (done) toast(done); } catch 
 const follow = (uid, name) => act(async () => { // the message depends on whether the account is private
 
   if (!verified()) throw { code: 'permission-denied' };
-  const t = (await F.getDoc(ref('users', uid))).data(), f = { from: user.uid, to: uid, fromUser: me.username, toUser: name, priv: t.private, ok: !t.private };
+  const t = (await F.getDoc(ref('users', uid))).data(), f = { from: user.uid, to: uid, fromUser: me.username, toUser: name, priv: t.private, ok: !t.private, at: F.serverTimestamp() };
   await F.setDoc(ref('follows', user.uid + '_' + uid), f); P.follows.set(uid, f); P.feed = null; toast(f.ok ? 'Following @' + name + '.' : 'Request sent to @' + name + '.');
 });
 const unfollow = async uid => {
@@ -312,14 +311,13 @@ const SOCIAL = {
 };
 $('v-readers').addEventListener('click', e => {
   const t = e.target.closest('button'); if (!t) return; const d = t.dataset, c = t.closest('[data-uid]'), uid = c?.dataset.uid, name = c?.dataset.user, find = () => [...(P.feed || []), ...(P.recent || []), ...(P.same || []), ...(P.page?.list || [])].find(r => r.id === c.dataset.rid);
-  if (d.rt) { P.tab = d.rt; P.page = null; if (d.rt === 'feed' && t.closest('#rtabs')) { P.feed = null; P.follows = null; } if (d.rt === 'feedback' && t.closest('#rtabs')) P.fb = null; if (d.rt === 'activity' && t.closest('#rtabs')) loadActivity(); if (d.rt === 'together' && t.closest('#rtabs')) P.groups = null; if (d.rt === 'discover' && Date.now() - P.fresh > 12e4) { P.recent = P.match = P.same = P.picks = null; P.fresh = Date.now(); } draw(); scrollTo(0, 0); }
+  if (d.rt) { P.tab = d.rt; P.page = null; if (d.rt === 'feed' && t.closest('#rtabs')) { P.feed = null; P.follows = null; } if (d.rt === 'feedback' && t.closest('#rtabs')) { P.fb = null; P.fbSent = ''; } if (d.rt === 'together' && t.closest('#rtabs')) P.groups = null; if (d.rt === 'discover' && Date.now() - P.fresh > 12e4) { P.recent = P.match = P.same = P.picks = null; P.fresh = Date.now(); } draw(); scrollTo(0, 0); }
   if ('person' in d) openPerson(uid, name); if ('follow' in d) follow(uid || P.page.uid, name || P.page.name); if ('unfollow' in d) unfollow(uid || P.page.uid);
   if ('more' in d) moreSheet(uid, name, c.dataset.rid, find()?.text || P.page?.info?.bio || '');
   if ('reveal' in d) { t.previousElementSibling.hidden = false; t.remove(); }
   if ('bookpage' in d) { const r = find(); if (r) openBookPage(r); }
   if ('wantit' in d) { const r = find(); add({ title: r.title, author: r.author, cover: goodCover(r.cover) }, 'want'); toast('Added ' + r.title + '.'); }
-  if (d.ok) act(async () => { await F.updateDoc(ref('follows', d.ok), { ok: true }); const r = P.requests.find(x => x.id === d.ok); P.requests = P.requests.filter(x => x !== r); P.followers.push({ ...r, ok: true }); });
-  if (d.no) act(async () => { await F.deleteDoc(ref('follows', d.no)); P.requests = P.requests.filter(x => x.id !== d.no); P.followers = P.followers.filter(x => x.id !== d.no); });
+  if (d.ok) approve(d.ok); if (d.no) decline(d.no);
   if (d.unblock) act(async () => { await F.deleteDoc(ref('users', user.uid, 'blocks', d.unblock)); P.blocks.delete(d.unblock); });
 });
 $('v-readers').addEventListener('submit', e => {

@@ -156,3 +156,7 @@ button:disabled{opacity:.55}
 #readers details{border-bottom:1px solid var(--line)}#readers summary{padding:10px 0}#readers details .rep:last-child{border:0}
 .fb{display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px;padding:14px 0;border-bottom:1px solid var(--line)}.fb>div:only-child{grid-column:1/-1}.fb .link{padding:0;margin-right:12px;min-height:36px}.up{align-self:start;width:54px;padding:6px 0;line-height:1.2}.up.on{background:var(--mint);color:var(--deep);border-color:transparent}
 .pill{background:var(--panel);color:var(--ink);border-radius:10px;padding:2px 9px;margin-left:6px;font-weight:600}.ans{background:var(--deep);border-radius:12px;padding:10px 14px;margin-top:8px;white-space:pre-line}
+
+/* Notification center */
+.hb2{display:flex}.bell{position:relative}.bell[data-n]:not([data-n=""])::after{content:attr(data-n);position:absolute;top:0;right:-2px;min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:var(--hot);color:#2a0b04;font:700 12px/20px Instrument,sans-serif}
+#bell h2{margin-bottom:6px}.nt{border-bottom:1px solid var(--line)}.nt .note{border:0}.nt .row{padding:0 0 14px 44px}.nt.new{background:linear-gradient(90deg,var(--panel),transparent);margin:0 -16px;padding:0 16px}

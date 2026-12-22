@@ -23,7 +23,7 @@
 <main>
   <!-- HOME -->
   <section id="v-home" class="view">
-    <header><h1 id="hello">Verso</h1><button class="icon" id="gear" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2.2"/><circle cx="8" cy="17" r="2.2"/></svg></button></header>
+    <header><h1 id="hello">Verso</h1><span class="hb2"><button class="icon bell" data-do="bell" aria-label="Notifications" hidden><svg viewBox="0 0 24 24"><path d="M6 16V10.500a6 6 0 0112 0V16l1.500 2.500h-15zM10 21h4"/></svg></button><button class="icon" id="gear" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2.2"/><circle cx="8" cy="17" r="2.2"/></svg></button></span></header>
     <div id="home"></div>
   </section>
 
@@ -43,13 +43,20 @@
     <p id="msg" class="soft" role="status"></p>
     <div id="hits"></div>
     <button class="link" id="hand">Type it in myself</button>
+    <div id="recs"></div>
   </section>
 
   <!-- READERS -->
   <section id="v-readers" class="view" hidden>
-    <header><h1>Readers</h1></header>
-    <div id="rtabs" class="scroll" role="group" aria-label="Readers" hidden><button data-rt="feed">Following</button><button data-rt="discover">Discover</button><button data-rt="together">Together</button><button data-rt="activity">Activity</button><button data-rt="you">You</button><button data-rt="feedback">Feedback</button></div>
+    <header><h1>Readers</h1><button class="icon bell" data-do="bell" aria-label="Notifications" hidden><svg viewBox="0 0 24 24"><path d="M6 16V10.500a6 6 0 0112 0V16l1.500 2.500h-15zM10 21h4"/></svg></button></header>
+    <div id="rtabs" class="scroll" role="group" aria-label="Readers" hidden><button data-rt="feed">Following</button><button data-rt="discover">Discover</button><button data-rt="together">Together</button><button data-rt="you">You</button><button data-rt="feedback">Feedback</button></div>
     <div id="readers"></div>
+  </section>
+
+  <!-- NOTIFICATIONS -->
+  <section id="v-bell" class="view" hidden>
+    <header><h1>Notifications</h1><button class="go" data-do="bellback">Done</button></header>
+    <div id="bell"></div>
   </section>
 
   <!-- YEAR -->
@@ -106,5 +113,7 @@
 <script src="social.js"></script>
 <script src="circle.js"></script>
 <script src="club.js"></script>
+<script src="recs.js"></script>
+<script src="bell.js"></script>
 </body>
 </html>

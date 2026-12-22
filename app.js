@@ -49,10 +49,10 @@ function tidy(b) {
     added: +b.added || Date.now(), touched: +b.touched || Date.now(), snooze: +b.snooze || 0, looked: +b.looked || 0,
     release: date(b.release), moods: (Array.isArray(b.moods) ? b.moods : []).filter(m => typeof m === 'string' && m in MOODS), v: +b.v || 0,
     shared: b.shared === true, spoiler: b.spoiler === true,
-    page: num(+b.page, 0, 20000) || 0, pct: typeof b.pct === 'boolean' ? b.pct : null, hide: b.hide === true // page you're on, counts in percent, kept off the Now page
+    page: num(+b.page, 0, 20000) || 0, pct: typeof b.pct === 'boolean' ? b.pct : null, hide: b.hide === true, gen: (Array.isArray(b.gen) ? b.gen : []).filter(g => typeof g === 'string').map(g => txt(g, 20)).slice(0, 8) // page you're on, counts in percent, kept off the Now page
   };
 }
-const blank = () => ({ name: '', goals: {}, books: {}, series: {}, snooze: 0, backedUp: 0, changes: 0, guide: null, log: [], days: [], session: null, owner: '', cloudAt: 0, dirty: false, gone: {}, outbox: {}, daily: {}, notToday: '', picks: {}, seen: 0, seenF: 0, recap: '' });
+const blank = () => ({ name: '', goals: {}, books: {}, series: {}, snooze: 0, backedUp: 0, changes: 0, guide: null, log: [], days: [], session: null, owner: '', cloudAt: 0, dirty: false, gone: {}, outbox: {}, daily: {}, notToday: '', picks: {}, seen: 0, seenF: 0, recap: '', recs: null, recTry: 0, nope: [] });
 function clean(d) {
   const o = blank();
   o.name = txt(d.name, 30); o.snooze = +d.snooze || 0; o.backedUp = +d.backedUp || 0; o.changes = +d.changes || 0;
@@ -65,7 +65,8 @@ function clean(d) {
   if (Array.isArray(d.log)) o.log = d.log.filter(x => x && date(x.d) && +x.m > 0).map(x => ({ id: txt(x.id, 40), t: +x.t || 0, d: x.d, m: +x.m, p: num(+x.p, 0, 100) || 0, q: num(+x.q, 0, 100) || 0 }));
   if (Array.isArray(d.days)) o.days = [...new Set(d.days.filter(date))];
   for (const [k, n] of Object.entries(d.daily || {})) if (date(k) && +n > 0) o.daily[k] = Math.round(+n);
-  o.notToday = date(d.notToday); o.seen = +d.seen || 0; o.seenF = +d.seenF || 0; o.recap = txt(d.recap, 7);
+  o.notToday = date(d.notToday); o.seen = +d.seen || 0; o.seenF = +d.seenF || 0; o.recap = txt(d.recap, 7); o.recTry = +d.recTry || 0; o.nope = (Array.isArray(d.nope) ? d.nope : []).map(x => txt(x, 260)).slice(-400);
+  if (Array.isArray(d.recs?.list)) o.recs = { at: +d.recs.at || 0, n: +d.recs.n || 0, list: d.recs.list.slice(0, 20).map(r => ({ title: txt(r?.title, 200), author: txt(r?.author, 200), cover: /^https:\/\//.test(r?.cover) ? r.cover : '', year: txt(r?.year, 6), pages: num(+r?.pages, 0, 20000) || 0, series: txt(r?.series, 120), no: txt(r?.no, 6), why: txt(r?.why, 400) })) };
   for (const [g, p] of Object.entries(d.picks || {})) if (/^[A-Za-z0-9]{10,40}$/.test(g) && p?.m) o.picks[g] = { t: +p.t || 0, m: Object.fromEntries(Object.entries(p.m).filter(([i, id]) => /^\d{1,2}$/.test(i) && /^b[a-z0-9]+$/.test(id))) }; // books chosen for challenge prompts
   if (o.books[d.session?.id] && +d.session.start > 0) o.session = { id: d.session.id, start: +d.session.start };
   for (const [k, s] of Object.entries(d.series || {})) if (Array.isArray(s?.books)) o.series[k] = { at: +s.at || 0, books: s.books.map(b => ({ title: txt(b.title, 200), author: txt(b.author, 200), series: txt(b.series, 120), no: txt(b.no, 6), year: txt(b.year, 6), pages: num(+b.pages, 0, 20000) || 0, cover: /^https:\/\//.test(b.cover) ? b.cover : '' })) };
@@ -194,7 +195,7 @@ function go(v) {
 }
 $('nav').onclick = e => { const b = e.target.closest('[data-v]'); if (b) { if (b.dataset.v === 'readers' && view === 'readers') P.page = null; go(b.dataset.v); } };
 function draw() {
-  ({ home: drawHome, library: drawLibrary, add: drawHits, year: drawYear, readers: () => drawReaders() })[view]();
+  ({ home: drawHome, library: drawLibrary, add: () => { drawHits(); $('recs').innerHTML = hits.length ? '' : recsBlock(); }, year: drawYear, readers: () => drawReaders(), bell: () => drawBell() })[view]();
 }
 
 function drawHome() {
@@ -212,7 +213,7 @@ function drawHome() {
     + (B.length ? streakBlock() + comingSoon(B) : '')
     + (B.length ? `<section class="block"><h2>${Y} goal</h2><div class="panel goal">${goal ? `<p><b>${done}</b> of ${plural(goal, 'book')}</p><div class="bar"><i style="width:${Math.min(100, done / goal * 100)}%"></i></div><p class="soft">${pace(done, goal)}</p>` : `<p>${done ? 'You’ve finished ' + plural(done, 'book') + ' this year.' : 'How many books do you want to read this year?'}</p>`}<div><button data-do="goal">${goal ? 'Change goal' : 'Set a goal'}</button></div></div></section>` : '')
     + (nexts.length ? `<section class="block"><h2>Next in your series</h2><div style="display:grid;gap:14px">${nexts.map(nextRow).join('')}</div></section>` : '')
-    + (toStart.length ? `<section class="block"><h2>Waiting on your shelf</h2><div class="strip">${toStart.slice(0, 15).map(([id, b]) => coverBtn(id, b)).join('')}</div><button class="go" data-do="pick">Pick my next read</button></section>` : '');
+    + (toStart.length ? `<section class="block"><h2>Waiting on your shelf</h2><div class="strip">${toStart.slice(0, 15).map(([id, b]) => coverBtn(id, b)).join('')}</div><button class="go" data-do="pick">Pick my next read</button></section>` : '') + recsStrip();
 }
 function pace(done, goal) {
   if (done >= goal) return done > goal ? plural(done - goal, 'book') + ' past your goal.' : 'Goal reached.';
@@ -303,7 +304,7 @@ document.addEventListener('click', e => {
   if ('eye' in d) return showPass(t);
   if ('mood' in d) return pickMood(d.mood);
   if (SOCIAL[d.do]) return SOCIAL[d.do]();
-  if (d.do) ({ add: () => { $('sheet').close(); go('add'); }, settings, goal: goalSheet, pick, backup, install: async () => { const e = installEvent; installEvent = null; e?.prompt(); if ((await e?.userChoice)?.outcome === 'accepted') skipInstall = true; draw(); }, scan, snap, stop: stopTimer, nowbooks: nowBooks, readyes: readYes, readno: () => { D.notToday = today(); store(); draw(); }, logcur: () => logSheet(cur), dnfcur: () => { flush(); stopBook(cur); }, shareyear: () => shareSheet('year', year), sharemonth: monthSheet, recap: () => { D.recap = today().slice(0, 7); store(); shareSheet('month', lastMonth()); draw(); }, norecap: () => { D.recap = today().slice(0, 7); store(); draw(); }, sharebook: () => { const id = cur; $('dlg').close(); shareSheet('book', id); }, cover: coverSheet, skip: () => { skipInstall = true; draw(); }, close: () => $('sheet').close(), restore: () => choose(restore), import: () => choose(importCSV), guide, unpath: () => { D.guide = null; store(); draw(); guide(); }, unguide: () => { D.guide = null; store(); draw(); }, back: () => step(-1), next: () => step(1), copy: copyLink, seeall: () => { $('sheet').close(); tab = 'all'; go('library'); } })[d.do]();
+  if (d.do) ({ add: () => { $('sheet').close(); go('add'); }, settings, goal: goalSheet, pick, backup, install: async () => { const e = installEvent; installEvent = null; e?.prompt(); if ((await e?.userChoice)?.outcome === 'accepted') skipInstall = true; draw(); }, scan, snap, stop: stopTimer, nowbooks: nowBooks, readyes: readYes, readno: () => { D.notToday = today(); store(); draw(); }, logcur: () => logSheet(cur), dnfcur: () => { flush(); stopBook(cur); }, shareyear: () => shareSheet('year', year), sharemonth: monthSheet, recap: () => { D.recap = today().slice(0, 7); store(); shareSheet('month', lastMonth()); draw(); }, norecap: () => { D.recap = today().slice(0, 7); store(); draw(); }, sharebook: () => { const id = cur; $('dlg').close(); shareSheet('book', id); }, cover: coverSheet, skip: () => { skipInstall = true; draw(); }, close: () => $('sheet').close(), restore: () => choose(restore), import: () => choose(importCSV), guide, unpath: () => { D.guide = null; store(); draw(); guide(); }, unguide: () => { D.guide = null; store(); draw(); }, back: () => step(-1), next: () => step(1), copy: copyLink, seerecs: () => { hits = []; $('msg').textContent = ''; go('add'); $('q').blur(); $('recs').scrollIntoView(); }, recsagain: () => makeRecs(true), seeall: () => { $('sheet').close(); tab = 'all'; go('library'); } })[d.do]();
 });
 
 /* ---------- One book ---------- */
@@ -440,7 +441,7 @@ function mergeIn(n) {
   const seen = new Set(D.log.map(x => x.t)); D.log.push(...n.log.filter(x => !seen.has(x.t))); D.days = [...new Set([...D.days, ...n.days])];
   for (const [k, v] of Object.entries(n.daily)) D.daily[k] = Math.max(D.daily[k] || 0, v);
   for (const [g, p] of Object.entries(n.picks)) if (!D.picks[g] || D.picks[g].t < p.t) D.picks[g] = p;
-  D.name = D.name || n.name; D.goals = { ...n.goals, ...D.goals }; D.series = { ...n.series, ...D.series };
+  D.seen = Math.max(D.seen, n.seen); D.nope = [...new Set([...D.nope, ...n.nope])].slice(-400); D.name = D.name || n.name; D.goals = { ...n.goals, ...D.goals }; D.series = { ...n.series, ...D.series };
   return k;
 }
 function restore(text) {
@@ -520,4 +521,4 @@ addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvent 
 // A link ending in #sam greets Sam. Names come from the link, never from this code.
 try { const n = decodeURIComponent(location.hash.slice(1)).replace(/[^\p{L} '-]/gu, '').trim(); if (n && !D.name) { D.name = n[0].toUpperCase() + n.slice(1, 30); store(); } } catch (e) { }
 if ('serviceWorker' in navigator && isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
-go('home'); backfill();
+addEventListener('DOMContentLoaded', () => { go('home'); backfill(); }); // once every script is in

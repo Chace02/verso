@@ -77,27 +77,16 @@ async function purgeReview(rid) {
   for (const k of ['likes', 'replies']) { const L = await rows(F.query(col(k), F.where('rid', '==', rid), F.where('to', '==', user.uid), F.limit(400))); if (L.length) { const b = F.writeBatch(db); L.forEach(x => b.delete(ref(k, x.id))); await b.commit(); } }
 }
 
-/* ---------- Activity: who liked, replied or invited you ---------- */
-async function loadActivity() {
-  if (!user || !me || loadActivity.on) return; loadActivity.on = true;
+/* ---------- Who liked, replied or invited you. bell.js shows it ---------- */
+async function loadActivity(again) {
+  if (!user || !me || loadActivity.on) return; loadActivity.on = true; loadActivity.at = Date.now();
   try {
     const mine = k => rows(F.query(col(k), F.where('to', '==', user.uid), F.orderBy('at', 'desc'), F.limit(k === 'likes' ? 15 : 25)));
-    const [a, b] = await Promise.all([mine('replies'), mine('likes'), P.groups ? 0 : loadGroups()]); P.act = [...a, ...b.map(x => ({ ...x, like: true }))].filter(x => x.uid !== user.uid).sort(byTime);
+    const [a, b] = await Promise.all([mine('replies'), mine('likes'), P.groups && !again ? 0 : loadGroups(), P.follows && !again ? 0 : loadPeople()]); P.act = [...a, ...b.map(x => ({ ...x, like: true }))].filter(x => x.uid !== user.uid).sort(byTime);
+    await loadBell();
   } catch (e) { P.act ||= []; } finally { loadActivity.on = false; } draw(); dots();
 }
 const invites = () => (P.groups || []).filter(x => !x.m.ok && !P.blocks?.has(x.g.uid));
-function dots() {
-  const fresh = (P.act || []).some(x => (x.at?.toMillis?.() || 0) > D.seen && !P.blocks?.has(x.uid)), inv = invites().length > 0, on = !!user && (fresh || inv || P.requests.length > 0 || P.newF);
-  const n = $('nav').querySelector('[data-v=readers]'); n.classList.toggle('dot', on); n.setAttribute('aria-label', on ? 'Readers, something new' : 'Readers');
-  for (const b of $('rtabs').children) b.classList.toggle('dot', { activity: fresh, together: inv, feed: P.requests.length > 0, feedback: P.newF }[b.dataset.rt] || false);
-}
-function activityTab() {
-  if (!P.act) { loadActivity(); return '<p class="soft">Loading…</p>'; }
-  const L = P.act.filter(x => !P.blocks.has(x.uid)), was = D.seen;
-  if (L.some(x => (x.at?.toMillis?.() || 0) > D.seen)) { D.seen = Date.now(); quiet = true; store(); quiet = false; setTimeout(dots); }
-  return L.length ? L.map(x => `<button class="note" data-act="${esc(x.id)}">${face(x.user)}<span><b>@${esc(x.user)}</b> ${x.like ? 'liked' : 'replied to'} your review of <b>${esc(x.title)}</b>${x.like ? '' : `<br><span class="soft">${x.spoiler ? 'Marked as a spoiler' : esc(clip(x.text, 120))}</span>`}<br><span class="soft small">${when(x.at)}${(x.at?.toMillis?.() || 0) > was ? ', new' : ''}</span></span></button>`).join('') : '<div class="panel empty"><h2>Nothing yet</h2><p class="soft">Likes and replies on your reviews show up here.</p></div>';
-}
-
 /* ---------- Links people can send ---------- */
 async function sendLink(text, url) {
   if (navigator.share) { try { await navigator.share({ text, url }); } catch (e) { if (e.name !== 'AbortError') copyText(url); } } else copyText(url);
@@ -253,7 +242,6 @@ Object.assign(SOCIAL, {
 $('v-readers').addEventListener('click', e => {
   const t = e.target.closest('button'); if (!t) return; const d = t.dataset, r = () => { let x; everyReview(t.closest('[data-rid]').dataset.rid, y => x ||= y); return x; };
   if ('like' in d) toggleLike(r()); if ('thread' in d) openThread(r()); if (d.group) openGroup(d.group); if (d.leave) leaveGroup(d.leave); if (d.prompt) pickPrompt(+d.prompt); if (d.list) openList(d.list);
-  if (d.act) { const x = P.act.find(y => y.id === d.act); if (x) x.like ? openBookPage(D.books[all().find(([, b]) => user.uid + '_' + slug(b) === x.rid)?.[0]] || { title: x.title, author: '' }) : openThread({ id: x.rid, uid: user.uid, user: me.username, title: x.title }); }
   if (d.listadd) { const b = P.page.l.books[d.listadd]; add({ title: txt(b.title, 200), author: txt(b.author, 200), cover: goodCover(b.cover) }, 'want'); toast('Added ' + b.title + '.'); }
   if ('listmore' in d) moreSheet(P.page.l.uid, P.page.l.user, '', P.page.l.title + ' ' + P.page.l.note, 'lists/' + P.page.l.id);
   const n = t.closest('[data-note]'), x = n && P.page.notes.find(y => y.id === n.dataset.note);
@@ -267,7 +255,7 @@ $('v-readers').addEventListener('submit', async e => {
   }
 });
 // Opened from someone's link? Remember it, then tidy the address so it isn't saved to the Home Screen.
-try {
+addEventListener('DOMContentLoaded', () => { try {
   const q = new URLSearchParams(location.search), k = readLink(q); let old = null; try { old = JSON.parse(localStorage.getItem('verso-link')); } catch (e) { }
   if (k.u || k.g || k.l) { history.replaceState(null, '', location.pathname + location.hash); if (k.l) openList(k.l); else { keepLink(k); go('readers'); } } else if (old) P.link = { u: okName(old.u), g: okId(old.g) };
-} catch (e) { }
+} catch (e) { } });
