@@ -52,7 +52,7 @@ function tidy(b) {
     page: num(+b.page, 0, 20000) || 0, pct: typeof b.pct === 'boolean' ? b.pct : null, hide: b.hide === true // page you're on, counts in percent, kept off the Now page
   };
 }
-const blank = () => ({ name: '', goals: {}, books: {}, series: {}, snooze: 0, backedUp: 0, changes: 0, guide: null, log: [], days: [], session: null, owner: '', cloudAt: 0, dirty: false, gone: {}, outbox: {}, daily: {}, notToday: '' });
+const blank = () => ({ name: '', goals: {}, books: {}, series: {}, snooze: 0, backedUp: 0, changes: 0, guide: null, log: [], days: [], session: null, owner: '', cloudAt: 0, dirty: false, gone: {}, outbox: {}, daily: {}, notToday: '', picks: {}, seen: 0, recap: '' });
 function clean(d) {
   const o = blank();
   o.name = txt(d.name, 30); o.snooze = +d.snooze || 0; o.backedUp = +d.backedUp || 0; o.changes = +d.changes || 0;
@@ -65,7 +65,8 @@ function clean(d) {
   if (Array.isArray(d.log)) o.log = d.log.filter(x => x && date(x.d) && +x.m > 0).map(x => ({ id: txt(x.id, 40), t: +x.t || 0, d: x.d, m: +x.m, p: num(+x.p, 0, 100) || 0, q: num(+x.q, 0, 100) || 0 }));
   if (Array.isArray(d.days)) o.days = [...new Set(d.days.filter(date))];
   for (const [k, n] of Object.entries(d.daily || {})) if (date(k) && +n > 0) o.daily[k] = Math.round(+n);
-  o.notToday = date(d.notToday);
+  o.notToday = date(d.notToday); o.seen = +d.seen || 0; o.recap = txt(d.recap, 7);
+  for (const [g, p] of Object.entries(d.picks || {})) if (/^[A-Za-z0-9]{10,40}$/.test(g) && p?.m) o.picks[g] = { t: +p.t || 0, m: Object.fromEntries(Object.entries(p.m).filter(([i, id]) => /^\d{1,2}$/.test(i) && /^b[a-z0-9]+$/.test(id))) }; // books chosen for challenge prompts
   if (o.books[d.session?.id] && +d.session.start > 0) o.session = { id: d.session.id, start: +d.session.start };
   for (const [k, s] of Object.entries(d.series || {})) if (Array.isArray(s?.books)) o.series[k] = { at: +s.at || 0, books: s.books.map(b => ({ title: txt(b.title, 200), author: txt(b.author, 200), series: txt(b.series, 120), no: txt(b.no, 6), year: txt(b.year, 6), pages: num(+b.pages, 0, 20000) || 0, cover: /^https:\/\//.test(b.cover) ? b.cover : '' })) };
   return o;
@@ -99,6 +100,7 @@ function save(id, patch, note) {
   const post = ['rating', 'review', 'spice', 'shared', 'spoiler', 'title', 'author', 'cover'].some(k => k in patch);
   if (b.shared || old.shared) if (post) queueReview(id, b, old);
   D.books[id] = b; D.changes++; store(); draw();
+  if (P.groups?.length && (b.progress !== old.progress || b.status !== old.status)) { clearTimeout(save.t); save.t = setTimeout(() => pushGroups().catch(() => {}), 2500); } // tell reading buddies
   if (note) toast(note, 'Undo', () => { D.books[id] = { ...old, touched: Date.now() }; if (post && (b.shared || old.shared)) queueReview(id, old, b); store(); draw(); if (cur === id) fill(); });
 }
 function add(h, status) {
@@ -229,6 +231,7 @@ function nudges(B) {
   const last = Math.max(0, ...B.map(([, b]) => b.touched));
   if (B.length && !B.some(([, b]) => b.status === 'reading') && now - last >= WEEK && now > D.snooze) L.push(`<div class="nudge"><p>No updates in ${ago(last)} days. Reading anything new?</p><div class="row"><button class="go" data-do="add">Add a book</button><button class="link" data-n="quiet">Ask me next week</button></div></div>`);
   if (!D.owner && B.length >= 5 && D.changes >= 10 && now - D.backedUp > 30 * DAY && now > D.snooze) L.push(`<div class="nudge"><p>Your books live only on this phone. Save a backup copy?</p><div class="row"><button class="go" data-do="backup">Back up now</button><button class="link" data-n="quiet">Ask me next week</button></div></div>`);
+  if (+today().slice(8) <= 7 && D.recap !== today().slice(0, 7) && monthHas(lastMonth())) L.unshift(`<div class="nudge"><p>Your ${monthName(lastMonth())} in books is ready.</p><div class="row"><button class="go" data-do="recap">See it</button><button class="link" data-do="norecap">Not now</button></div></div>`);
   return L.slice(0, 3).join('') + (L.length > 3 ? `<p class="soft small" style="margin-top:10px">${L.length - 3} more after these.</p>` : '');
 }
 
@@ -257,14 +260,14 @@ function drawYear() {
   if (!years.includes(year)) year = Y;
   $('yr').innerHTML = opts(Object.fromEntries(years.map(y => ['y' + y, y])), 'y' + year);
   const F = finishes(year), uniq = [...new Map(F.map(f => [f.id, f])).values()], pages = F.reduce((a, f) => a + f.b.pages, 0), R = uniq.filter(f => rated(f.b));
-  if (!F.length) { $('year').innerHTML = `<div class="panel empty"><h2>No finished books in ${year} yet</h2><p class="soft">Mark a book finished and your stats start here. Books need a finish date to count.</p></div>`; return; }
+  if (!F.length) { $('year').innerHTML = `<div class="panel empty"><h2>No finished books in ${year} yet</h2><p class="soft">Mark a book finished and your stats start here. Books need a finish date to count.</p></div>${D.days.length ? '<button class="big" data-do="sharemonth" style="margin-top:14px">Share a month</button>' : ''}`; return; }
   const m = Array(12).fill(0); F.forEach(f => m[+f.d.slice(5, 7) - 1]++); const top = Math.max(...m);
   const count = pick => { const c = {}; for (const f of uniq) for (const k of [].concat(pick(f.b)).filter(Boolean)) c[k] = (c[k] || 0) + 1; return Object.entries(c).sort((a, b) => b[1] - a[1]).slice(0, 5); };
   const bars = (t, L) => L.length ? `<section class="block"><h2>${t}</h2>${L.map(([k, v]) => `<div class="hb"><span>${esc(k)}</span><span>${v}</span><div class="bar"><i style="width:${v / L[0][1] * 100}%"></i></div></div>`).join('')}</section>` : '';
   const best = [...R].sort((a, b) => b.b.rating - a.b.rating).slice(0, 6), sp = uniq.filter(f => f.b.spice != null), dnf = all().filter(([, b]) => b.status === 'stopped').length;
   const mins = D.log.filter(l => l.d.startsWith(String(year))).reduce((a, l) => a + l.m, 0);
   $('year').innerHTML = `<div class="panel figs"><div><b>${F.length}</b><span class="soft">${F.length === 1 ? 'book' : 'books'}</span></div><div><b>${pages.toLocaleString()}</b><span class="soft">pages</span></div><div><b>${R.length ? (R.reduce((a, f) => a + f.b.rating, 0) / R.length).toFixed(2) : '–'}</b><span class="soft">avg stars</span></div></div>
-  <button class="go big" data-do="shareyear" style="margin-top:14px">Share my year</button>
+  <button class="go big" data-do="shareyear" style="margin-top:14px">Share my year</button><button class="big" data-do="sharemonth" style="margin-top:10px">Share a month</button>
   <section class="block"><h2>By month</h2><div class="months">${m.map((v, i) => `<div>${v || ''}<i style="height:${v / top * 80}px"></i><span class="soft">${'JFMAMJJASOND'[i]}</span></div>`).join('')}</div></section>
   ${best.length ? `<section class="block"><h2>Top rated</h2><div class="strip">${best.map(f => `<div class="cell">${coverBtn(f.id, f.b)}${stars(f.b)} <small>${f.b.rating}</small></div>`).join('')}</div></section>` : ''}
   ${bars('Favorite authors', count(b => b.author))}${bars('Most used tags', count(b => b.tags))}${bars('Where you read', count(b => b.source))}
@@ -300,7 +303,7 @@ document.addEventListener('click', e => {
   if ('eye' in d) return showPass(t);
   if ('mood' in d) return pickMood(d.mood);
   if (SOCIAL[d.do]) return SOCIAL[d.do]();
-  if (d.do) ({ add: () => { $('sheet').close(); go('add'); }, settings, goal: goalSheet, pick, backup, install: async () => { const e = installEvent; installEvent = null; e?.prompt(); if ((await e?.userChoice)?.outcome === 'accepted') skipInstall = true; draw(); }, scan, snap, stop: stopTimer, nowbooks: nowBooks, readyes: readYes, readno: () => { D.notToday = today(); store(); draw(); }, logcur: () => logSheet(cur), dnfcur: () => { flush(); stopBook(cur); }, shareyear: () => shareSheet('year', year), sharebook: () => { const id = cur; $('dlg').close(); shareSheet('book', id); }, cover: coverSheet, skip: () => { skipInstall = true; draw(); }, close: () => $('sheet').close(), restore: () => choose(restore), import: () => choose(importCSV), guide, unpath: () => { D.guide = null; store(); draw(); guide(); }, unguide: () => { D.guide = null; store(); draw(); }, back: () => step(-1), next: () => step(1), copy: copyLink, seeall: () => { $('sheet').close(); tab = 'all'; go('library'); } })[d.do]();
+  if (d.do) ({ add: () => { $('sheet').close(); go('add'); }, settings, goal: goalSheet, pick, backup, install: async () => { const e = installEvent; installEvent = null; e?.prompt(); if ((await e?.userChoice)?.outcome === 'accepted') skipInstall = true; draw(); }, scan, snap, stop: stopTimer, nowbooks: nowBooks, readyes: readYes, readno: () => { D.notToday = today(); store(); draw(); }, logcur: () => logSheet(cur), dnfcur: () => { flush(); stopBook(cur); }, shareyear: () => shareSheet('year', year), sharemonth: monthSheet, recap: () => { D.recap = today().slice(0, 7); store(); shareSheet('month', lastMonth()); draw(); }, norecap: () => { D.recap = today().slice(0, 7); store(); draw(); }, sharebook: () => { const id = cur; $('dlg').close(); shareSheet('book', id); }, cover: coverSheet, skip: () => { skipInstall = true; draw(); }, close: () => $('sheet').close(), restore: () => choose(restore), import: () => choose(importCSV), guide, unpath: () => { D.guide = null; store(); draw(); guide(); }, unguide: () => { D.guide = null; store(); draw(); }, back: () => step(-1), next: () => step(1), copy: copyLink, seeall: () => { $('sheet').close(); tab = 'all'; go('library'); } })[d.do]();
 });
 
 /* ---------- One book ---------- */
@@ -435,6 +438,7 @@ function mergeIn(n) {
   }
   const seen = new Set(D.log.map(x => x.t)); D.log.push(...n.log.filter(x => !seen.has(x.t))); D.days = [...new Set([...D.days, ...n.days])];
   for (const [k, v] of Object.entries(n.daily)) D.daily[k] = Math.max(D.daily[k] || 0, v);
+  for (const [g, p] of Object.entries(n.picks)) if (!D.picks[g] || D.picks[g].t < p.t) D.picks[g] = p;
   D.name = D.name || n.name; D.goals = { ...n.goals, ...D.goals }; D.series = { ...n.series, ...D.series };
   return k;
 }

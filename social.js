@@ -4,7 +4,7 @@
 const FIREBASE = { apiKey: 'AIzaSyD1tGXCtAuqG_N9H7n_fgVY2JLQtKwzw0w', authDomain: 'verso-reading.firebaseapp.com', projectId: 'verso-reading', appId: '1:30245249010:web:ab30fdf10f6314caa4d56b' };
 const CONTACT = 'hidden@example.com', LOCAL = location.hostname === '127.0.0.1';
 let F = null, auth, db, user = null, me = null, booting = null, authReady = null;
-const P = { tab: 'feed', page: null, follows: null, requests: [], followers: [], blocks: null, feed: null, recent: null, match: null, same: null, fresh: 0, msg: '', mode: 'up' };
+const P = { tab: 'feed', page: null, follows: null, requests: [], followers: [], blocks: null, feed: null, recent: null, match: null, same: null, likes: null, act: null, groups: null, lists: null, link: null, fresh: 0, msg: '', mode: 'up' };
 
 const ref = (...p) => F.doc(db, ...p), col = (...p) => F.collection(db, ...p);
 const rows = async q => (await F.getDocs(q)).docs.map(d => ({ id: d.id, ...d.data() }));
@@ -19,11 +19,11 @@ function cloud() {
   })().catch(e => { booting = null; throw e; });
 }
 async function signedIn(u) {
-  user = u; me = null; Object.assign(P, { page: null, follows: null, requests: [], followers: [], blocks: null, feed: null, recent: null, match: null, same: null, found: null, q: '' });
+  const keep = P.page; user = u; me = null; Object.assign(P, { page: null, follows: null, requests: [], followers: [], blocks: null, feed: null, recent: null, match: null, same: null, found: null, q: '', likes: null, act: null, groups: null, lists: null }); if (keep?.lid) P.page = keep; dots();
   try { u ? localStorage.setItem('verso-in', '1') : localStorage.removeItem('verso-in'); } catch (e) { }
   if (!u) return;
   const d = await F.getDoc(ref('users', u.uid)); me = d.exists() ? d.data() : null;
-  await claimPhone(); syncNow();
+  await claimPhone(); syncNow(); if (me) loadActivity();
 }
 const say = e => ({ 'auth/email-already-in-use': 'That email already has an account. Sign in instead.', 'auth/invalid-credential': 'That email and password don’t match.', 'auth/wrong-password': 'That password isn’t right.', 'auth/weak-password': 'Use a longer password, at least 8 characters.', 'auth/password-does-not-meet-requirements': 'Use a longer password, at least 8 characters.', 'auth/invalid-email': 'That email doesn’t look right.', 'auth/too-many-requests': 'Too many tries. Wait a few minutes and try again.', 'auth/network-request-failed': 'You’re offline. Try again once you’re connected.', 'resource-exhausted': 'Verso has reached today’s free limit. Your own library still works. Try this again tomorrow.', 'permission-denied': 'That isn’t allowed. If your account is new, confirm your email first.', unavailable: 'You’re offline. Try again once you’re connected.' })[e?.code] || 'That didn’t go through. Try again in a minute.';
 
@@ -57,7 +57,7 @@ async function syncNow() {
       D.cloudAt = m.at; if (JSON.stringify(D.books) !== had) D.dirty = true;
     }
     if (D.dirty || !m) {
-      D.dirty = false; const { books, goals, log, days, name, gone, daily } = D, z = await squeeze(JSON.stringify({ books, goals, log, days, name, gone, daily }), CompressionStream), n = Math.ceil(z.length / 9e5);
+      D.dirty = false; const { books, goals, log, days, name, gone, daily, picks } = D, z = await squeeze(JSON.stringify({ books, goals, log, days, name, gone, daily, picks }), CompressionStream), n = Math.ceil(z.length / 9e5);
       if (n > 8) throw Error('too big');
       const at = Date.now(), b = F.writeBatch(db); b.set(ref('libs', uid), { at, n });
       for (let i = 0; i < n; i++) b.set(ref('libs', uid, 'parts', String(i)), { b: F.Bytes.fromUint8Array(z.slice(i * 9e5, (i + 1) * 9e5)) });
@@ -65,7 +65,7 @@ async function syncNow() {
       try { await b.commit(); } catch (e) { D.dirty = true; throw e; }
       D.cloudAt = at; lastPush = Date.now(); D.backedUp = at;
     }
-    await sendReviews(); P.syncError = '';
+    await sendReviews(); await pushGroups(); P.syncError = '';
   } catch (e) { P.syncError = say(e); } finally { syncing = false; quiet = true; store(); quiet = false; draw(); }
 }
 document.addEventListener('visibilitychange', () => { if (user && (document.hidden ? D.dirty : true)) syncNow(); });
@@ -85,8 +85,9 @@ async function sendReviews() {
   if (!me || !verified()) return;
   for (const [k, id] of Object.entries(D.outbox)) {
     const b = D.books[id], r = ref('reviews', user.uid + '_' + k);
-    if (b?.shared) await F.setDoc(r, { uid: user.uid, user: me.username, key: k, title: b.title, author: b.author, cover: goodCover(b.cover), rating: b.rating, spice: b.spice, text: b.review.slice(0, 4000), spoiler: b.spoiler, priv: me.private, at: F.serverTimestamp() });
-    else await F.deleteDoc(r);
+    const no = b?.shared && await wordCheck(b.review); if (no) { delete D.outbox[k]; toast('Your review of ' + b.title + ' wasn’t updated on Verso. ' + no); continue; }
+    if (b?.shared) await F.setDoc(r, { uid: user.uid, user: me.username, key: k, title: b.title, author: b.author, cover: goodCover(b.cover), rating: b.rating, spice: b.spice, text: b.review.slice(0, 4000), spoiler: b.spoiler, priv: me.private, at: F.serverTimestamp() }, { merge: true });
+    else { await purgeReview(r.id); await F.deleteDoc(r); }
     if (D.outbox[k] === id) delete D.outbox[k];
     P.feed = P.recent = null;
   }
@@ -96,7 +97,7 @@ function shareBox(b) {
   const can = (rated(b) || b.review) && ['finished', 'stopped'].includes(b.status);
   if (!user || !me) return `<div class="panel in2" style="padding:16px"><h3 style="margin:0">Share it with other readers</h3><p class="soft">With a free account you can post reviews on Verso and see what others thought.</p><div><button data-do="readers">Set up an account</button></div></div>`;
   return `<div class="panel in2" style="padding:16px"><div class="sw"><span><b>Post on Verso</b><br><span class="soft small">${!can ? 'Finish the book and add a rating or review first.' : me.private ? 'Only your approved followers will see it.' : 'Anyone signed in to Verso can see it.'}</span></span><button role="switch" aria-checked="${!!b.shared}" aria-label="Post on Verso" data-do="toggleshare" ${can || b.shared ? '' : 'disabled'}></button></div>
-  ${b.shared ? `<div class="sw"><span>Hide it as a spoiler</span><button role="switch" aria-checked="${!!b.spoiler}" aria-label="Hide it as a spoiler" data-do="togglespoiler"></button></div>` : ''}<div><button data-do="bookreaders">What other readers think</button></div></div>`;
+  ${b.shared ? `<div class="sw"><span>Hide it as a spoiler</span><button role="switch" aria-checked="${!!b.spoiler}" aria-label="Hide it as a spoiler" data-do="togglespoiler"></button></div>` : ''}<div class="row"><button data-do="bookreaders">What other readers think</button>${['finished', 'stopped'].includes(b.status) ? '' : '<button data-do="buddycur">Buddy read</button>'}</div></div>`;
 }
 
 /* ---------- Readers tab ---------- */
@@ -112,7 +113,7 @@ function reviewCard(r, showBook = true) {
   const mine = r.uid === user.uid, b = { title: r.title, author: r.author, cover: goodCover(r.cover), rating: r.rating };
   return `<article class="rev" data-uid="${esc(r.uid)}" data-user="${esc(r.user)}" data-rid="${esc(r.id)}"><div class="who"><button class="link" data-person>${face(r.user)}@${esc(r.user)}</button><span class="soft small">${when(r.at)}</span>${mine || P.follows.has(r.uid) || P.page?.uid ? '' : '<button class="fol" data-follow>Follow</button>'}${mine ? '' : '<button class="icon" data-more aria-label="Report or block">•••</button>'}</div>
   <div class="${showBook ? 'rb' : ''}">${showBook ? `<button class="cover" data-bookpage style="background:${tint(b.title)}" aria-label="Reviews of ${esc(b.title)}">${art(b)}</button>` : ''}<div>${showBook ? `<b class="ti">${esc(r.title)}</b><br><span class="soft small">${esc(r.author)}</span><br>` : ''}${rated(b) ? stars(b) + ` <small>${b.rating}</small>` : ''}${showBook && !mine && rated(same(b)?.[1] || {}) ? ` <small class="soft">You gave it ${same(b)[1].rating}</small>` : ''}${r.spice ? ` <small class="soft">Spice ${+r.spice} of 5</small>` : ''}
-  ${r.text ? r.spoiler && !mine ? `<p class="rt" hidden>${esc(r.text)}</p><button data-reveal>Show spoiler</button>` : `<p class="rt">${esc(r.text)}</p>` : ''}${showBook && !mine && !same(b) ? '<div><button data-wantit>Want it</button></div>' : ''}</div></div></article>`;
+  ${r.text ? r.spoiler && !mine ? `<p class="rt" hidden>${esc(r.text)}</p><button data-reveal>Show spoiler</button>` : `<p class="rt">${esc(r.text)}</p>` : ''}${showBook && !mine && !same(b) ? '<div><button data-wantit>Want it</button></div>' : ''}</div></div>${reviewFoot(r)}</article>`;
 }
 const cards = (L, none, book) => L ? L.filter(okReview).length ? L.filter(okReview).map(r => reviewCard(r, book)).join('') : `<p class="soft">${none}</p>` : '<p class="soft">Loading…</p>';
 const personRow = (uid, name, extra = '') => `<div class="person" data-uid="${esc(uid)}" data-user="${esc(name)}"><button class="link" data-person>${face(name)}@${esc(name)}</button><span class="row">${extra}</span></div>`;
@@ -120,16 +121,20 @@ const personRow = (uid, name, extra = '') => `<div class="person" data-uid="${es
 function drawReaders() {
   const el = $('readers'); $('rtabs').hidden = !(user && me && !P.page);
   if (authReady !== true) { el.innerHTML = authReady === false ? '<div class="panel empty"><p>Readers needs a connection. Your own library works as usual.</p><button class="go" data-do="readers">Try again</button></div>' : '<p class="soft">Loading…</p>'; if (authReady === null) { authReady = undefined; cloud().then(() => authReady = true, () => authReady = false).then(draw); } return; }
+  if (P.page?.lid) return el.innerHTML = listPage();
   if (!user) return el.querySelector('#af') ? null : signForm(el);
   if (!me) return el.querySelector('#uf') ? null : nameForm(el);
   for (const b of $('rtabs').children) b.setAttribute('aria-pressed', b.dataset.rt === P.tab);
   if (document.activeElement?.closest?.('#readers') && /INPUT|TEXTAREA/.test(document.activeElement.tagName)) return; // someone is typing
   if (!P.follows) { loadPeople(); el.innerHTML = '<p class="soft">Loading…</p>'; return; }
+  if (P.link) setTimeout(useLink); loadLikes(); dots();
   const top = verified() ? '' : `<div class="nudge"><p>Confirm your email to post and follow. We sent a link to ${esc(user.email)}. Check spam if you don’t see it.</p><div class="row"><button class="go" data-do="checkmail">I’ve confirmed it</button><button data-do="sendmail">Send it again</button></div></div>`;
-  if (P.page) return el.innerHTML = P.page.key ? bookPage() : personPage();
-  if (P.tab === 'feed') {
+  if (P.page) return el.innerHTML = top + (P.page.key ? bookPage() : P.page.gid ? groupPage() : personPage());
+  if (P.tab === 'activity') el.innerHTML = top + `<section class="block">${activityTab()}</section>`;
+  else if (P.tab === 'together') el.innerHTML = top + togetherTab();
+  else if (P.tab === 'feed') {
     if (!P.feed) loadFeed();
-    el.innerHTML = top + (P.requests.length ? `<section class="block"><h2>Follow requests</h2>${P.requests.map(r => personRow(r.from, r.fromUser, `<button class="go" data-ok="${esc(r.id)}">Approve</button><button data-no="${esc(r.id)}">Decline</button>`)).join('')}</section>` : '') + `<section class="block">${P.follows.size ? cards(P.feed, 'Nothing from the people you follow yet.') : '<div class="panel empty"><h2>Follow a few readers</h2><p class="soft">Their reviews show up here.</p><button class="go" data-rt="discover">Find readers</button></div>'}</section>`;
+    el.innerHTML = top + (P.requests.length ? `<section class="block"><h2>Follow requests</h2>${P.requests.map(r => personRow(r.from, r.fromUser, `<button class="go" data-ok="${esc(r.id)}">Approve</button><button data-no="${esc(r.id)}">Decline</button>`)).join('')}</section>` : '') + `<section class="block">${P.follows.size ? cards(P.feed, 'Nothing from the people you follow yet.') : '<div class="panel empty"><h2>Follow a few readers</h2><p class="soft">Their reviews show up here.</p><div class="row"><button class="go" data-rt="discover">Find readers</button><button data-do="invite">Invite a friend</button></div></div>'}</section>`;
   } else if (P.tab === 'discover') {
     if (!P.recent) loadRecent(); if (!P.match) loadMatches();
     const twins = P.same?.filter(r => okReview(r) && !P.follows.has(r.uid)).slice(0, 12), shown = new Set(twins?.map(r => r.id));
@@ -139,6 +144,7 @@ function drawReaders() {
     <section class="block"><h2>Latest reviews</h2>${cards(P.recent?.filter(r => !shown.has(r.id)), 'No public reviews yet. Yours could be the first.')}</section>`;
   } else {
     el.innerHTML = top + `<div class="prof">${face(me.username)}<div><h2>@${esc(me.username)}</h2><p class="soft">${me.private ? 'Private account' : 'Public account'}</p></div></div><form id="bf" class="in2"><label class="lab">About you<textarea id="bio" rows="2" maxlength="200" placeholder="What you like to read">${esc(me.bio)}</textarea></label><div><button>Save</button></div></form>
+    <div style="margin-top:20px"><button class="go big" data-do="invite">Invite a friend</button><p class="soft small" style="margin-top:8px">Sends a link that opens your profile, ready to follow.</p></div>${listsBlock()}
     <div class="panel in2" style="padding:16px;margin-top:20px"><div class="sw"><span><b>Private account</b><br><span class="soft small">People ask to follow you, and only the ones you approve see your reviews.</span></span><button role="switch" aria-checked="${me.private}" aria-label="Private account" data-do="toggleprivate"></button></div></div>
     <section class="block"><h2>Library backup</h2><p class="soft">${P.syncError ? esc(P.syncError) : D.cloudAt ? 'Last backed up ' + new Date(D.cloudAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + '.' : 'Backing up…'} Sign in on a new phone and your books come with you. Other readers never see your library.</p><div style="margin-top:10px"><button data-do="syncnow">Back up now</button></div></section>
     <section class="block"><h2>Following</h2>${P.follows.size ? [...P.follows.values()].map(f => personRow(f.to, f.toUser, f.ok ? '' : '<span class="soft small">Requested</span>')).join('') : '<p class="soft">No one yet.</p>'}</section>
@@ -149,7 +155,7 @@ function drawReaders() {
 }
 function signForm(el) {
   const up = P.mode === 'up';
-  el.innerHTML = `<div class="panel empty" style="width:100%;justify-items:stretch"><h2>${up ? 'Read with other people' : 'Welcome back'}</h2><p class="soft">${up ? 'Post reviews, follow readers with your taste, and keep your library backed up. It’s free, and you can keep using Verso without it.' : 'Sign in to get your library and reviews.'}</p>
+  el.innerHTML = `<div class="panel empty" style="width:100%;justify-items:stretch">${up && linkHello() || `<h2>${up ? 'Read with other people' : 'Welcome back'}</h2><p class="soft">${up ? 'Post reviews, follow readers with your taste, and keep your library backed up. It’s free, and you can keep using Verso without it.' : 'Sign in to get your library and reviews.'}</p>`}
   <form id="af" class="in2"><label class="lab">Email<input id="ae" type="email" autocomplete="${up ? 'email' : 'username'}" required></label>${passField('ap', up ? 'Password, at least 8 characters' : 'Password', up ? 'new-password' : 'current-password', up ? 8 : 1)}${up ? passField('ap2', 'Confirm password', 'new-password') : ''}
   ${up ? '<label class="chk"><input id="ag" type="checkbox" required><span>I’m 18 or older, and I agree to the <a href="privacy.html" target="_blank" rel="noopener" style="color:inherit">privacy and community rules</a>.</span></label>' : ''}
   <p id="am" role="alert"></p><button class="go big">${up ? 'Create account' : 'Sign in'}</button></form><div class="row"><button class="link" data-do="${up ? 'signinmode' : 'signupmode'}">${up ? 'I already have an account' : 'Create an account'}</button><button class="link" data-do="forgot">Forgot password?</button></div></div>`;
@@ -170,7 +176,8 @@ function nameForm(el) {
     e.preventDefault(); const n = $('un').value.trim().toLowerCase(); if (!/^[a-z0-9_]{3,20}$/.test(n) || /^(admin|verso|support|moderator)/.test(n)) return $('um').textContent = 'Use 3 to 20 letters, numbers or underscores.';
     try {
       if ((await F.getDoc(ref('usernames', n))).exists()) return $('um').textContent = 'That one is taken. Try another.';
-      const p = { username: n, bio: '', private: $('upv').getAttribute('aria-checked') === 'true' }, b = F.writeBatch(db); b.set(ref('usernames', n), { uid: user.uid }); b.set(ref('users', user.uid), p); await b.commit(); me = p; P.tab = 'discover'; $('readers').innerHTML = ''; draw();
+      P.filter ||= (await F.getDoc(ref('config', 'filter'))).data(); if (await wordCheck(n) || new RegExp(P.filter.names).test(n)) return $('um').textContent = 'That username isn’t allowed. Try another.';
+      const p = { username: n, bio: '', private: $('upv').getAttribute('aria-checked') === 'true' }, b = F.writeBatch(db); b.set(ref('usernames', n), { uid: user.uid }); b.set(ref('users', user.uid), p); await b.commit(); me = p; P.tab = 'discover'; P.groups = []; loadGroups().catch(() => {}); $('readers').innerHTML = ''; draw();
     } catch (x) { $('um').textContent = say(x); }
   };
 }
@@ -247,11 +254,11 @@ const block = (uid, name) => act(async () => {
   for (const f of [...P.followers, ...P.requests].filter(f => f.from === uid)) await F.deleteDoc(ref('follows', f.id));
   P.followers = P.followers.filter(f => f.from !== uid); P.requests = P.requests.filter(f => f.from !== uid);
 }, 'Blocked @' + name + '.');
-function moreSheet(uid, name, rid, words) {
+function moreSheet(uid, name, rid, words, path) {
   const why = ['Spam', 'Harassment or hate', 'Unmarked spoiler', 'Sexual content involving minors', 'Something else'];
-  sheet(`<div class="step" style="min-height:0"><h2>@${esc(name)}</h2><button class="big" id="mb">Block</button><p class="soft small">You won’t see each other’s follows, and their reviews are hidden from you. If your account is public, they can still see your public reviews. Go private to stop that.</p><h3>Report ${rid ? 'this review' : 'this account'}</h3>${why.map(w => `<button class="big" data-why="${w}">${w}</button>`).join('')}<button class="link" data-do="close">Cancel</button></div>`);
+  sheet(`<div class="step" style="min-height:0"><h2>@${esc(name)}</h2><button class="big" id="mb">Block</button><p class="soft small">You won’t see each other’s follows, and their reviews are hidden from you. If your account is public, they can still see your public reviews. Go private to stop that.</p><h3>Report ${path ? 'this' : rid ? 'this review' : 'this account'}</h3>${why.map(w => `<button class="big" data-why="${w}">${w}</button>`).join('')}<button class="link" data-do="close">Cancel</button></div>`);
   $('mb').onclick = () => { $('sheet').close(); block(uid, name); };
-  $('sb').querySelectorAll('[data-why]').forEach(b => b.onclick = () => { $('sheet').close(); act(() => F.addDoc(col('reports'), { by: user.uid, what: rid ? 'reviews/' + rid : 'users/' + uid, user: name, reason: b.dataset.why, text: words.slice(0, 4000), at: F.serverTimestamp() }), 'Reported. Thank you.'); });
+  $('sb').querySelectorAll('[data-why]').forEach(b => b.onclick = () => { $('sheet').close(); act(() => F.addDoc(col('reports'), { by: user.uid, what: path || (rid ? 'reviews/' + rid : 'users/' + uid), user: name, reason: b.dataset.why, text: words.slice(0, 4000), at: F.serverTimestamp() }), 'Reported. Thank you.'); });
 }
 async function setPrivate(v) {
   if (v === me.private) return; toast(v ? 'Making your account private…' : 'Making your account public…');
@@ -268,6 +275,11 @@ function deleteAccount() {
     try {
       await F.reauthenticateWithCredential(u, F.EmailAuthProvider.credential(u.email, $('dp').value));
       const L = [...(await rows(F.query(col('reviews'), F.where('uid', '==', uid)))).map(r => ['reviews', r.id]), ...(await rows(F.query(col('follows'), F.where('from', '==', uid)))).map(r => ['follows', r.id]), ...(await rows(F.query(col('follows'), F.where('to', '==', uid)))).map(r => ['follows', r.id]), ...(await rows(col('users', uid, 'blocks'))).map(r => ['users', uid, 'blocks', r.id]), ...[...Array(8)].map((_, i) => ['libs', uid, 'parts', String(i)]), ['libs', uid]];
+      const mine = (k, f = 'uid') => rows(F.query(col(k), F.where(f, '==', uid), F.limit(1000)));
+      for (const x of await mine('likes')) await dropCounted('likes', x.id, x.rid, { likes: F.increment(-1) });
+      for (const x of await mine('replies')) await dropCounted('replies', x.id, x.rid, { replies: F.increment(-1), last: x.id });
+      for (const g of await mine('groups')) await wipeGroup(g.id);
+      L.unshift(...(await mine('likes', 'to')).map(r => ['likes', r.id]), ...(await mine('replies', 'to')).map(r => ['replies', r.id]), ...(await mine('lists')).map(r => ['lists', r.id]), ...(await mine('notes')).map(r => ['notes', r.id]), ...(await mine('members')).map(r => ['members', r.id]));
       for (let i = 0; i < L.length; i += 200) { const b = F.writeBatch(db); L.slice(i, i + 200).forEach(p => b.delete(ref(...p))); await b.commit(); }
       const b = F.writeBatch(db); if (me) b.delete(ref('usernames', me.username)); b.delete(ref('users', uid)); await b.commit(); await F.deleteUser(u);
       for (const [id, x] of all()) if (x.shared) D.books[id] = { ...x, shared: false }; Object.assign(D, { owner: '', cloudAt: 0, outbox: {} }); store(); $('sheet').close(); toast('Your account was deleted.');
@@ -291,12 +303,12 @@ const SOCIAL = {
   checkmail: () => act(async () => { await user.reload(); if (!user.emailVerified) return toast('Not confirmed yet. Tap the link in the email first.'); await user.getIdToken(true); toast('Confirmed. You can post and follow now.'); syncNow(); }),
   syncnow: () => { D.dirty = true; syncNow().then(() => toast(P.syncError || 'Backed up.')); }, deleteaccount: deleteAccount, toggleprivate: () => setPrivate(!me.private),
   readback: () => { P.page = P.page?.back || null; draw(); }, bookreaders: () => { const b = D.books[cur]; $('dlg').close(); openBookPage(b); },
-  toggleshare: () => { flush(); const b = D.books[cur]; if (!b.shared && !verified()) return toast('Confirm your email first. The link is in your inbox.'); save(cur, { shared: !b.shared }); fill(); toast(b.shared ? 'Removed from Verso.' : 'Posted on Verso.'); },
+  toggleshare: async () => { flush(); const id = cur, b = D.books[cur]; if (!b.shared && !verified()) return toast('Confirm your email first. The link is in your inbox.'); if (!b.shared) { const no = await wordCheck(b.review).catch(() => ''); if (no) return toast(no); } save(id, { shared: !b.shared }); fill(); toast(b.shared ? 'Removed from Verso.' : 'Posted on Verso.'); },
   togglespoiler: () => { save(cur, { spoiler: !D.books[cur].spoiler }); fill(); }
 };
 $('v-readers').addEventListener('click', e => {
   const t = e.target.closest('button'); if (!t) return; const d = t.dataset, c = t.closest('[data-uid]'), uid = c?.dataset.uid, name = c?.dataset.user, find = () => [...(P.feed || []), ...(P.recent || []), ...(P.same || []), ...(P.page?.list || [])].find(r => r.id === c.dataset.rid);
-  if (d.rt) { P.tab = d.rt; P.page = null; if (d.rt === 'feed' && t.closest('#rtabs')) { P.feed = null; P.follows = null; } if (d.rt === 'discover' && Date.now() - P.fresh > 12e4) { P.recent = P.match = P.same = null; P.fresh = Date.now(); } draw(); scrollTo(0, 0); }
+  if (d.rt) { P.tab = d.rt; P.page = null; if (d.rt === 'feed' && t.closest('#rtabs')) { P.feed = null; P.follows = null; } if (d.rt === 'activity' && t.closest('#rtabs')) loadActivity(); if (d.rt === 'together' && t.closest('#rtabs')) P.groups = null; if (d.rt === 'discover' && Date.now() - P.fresh > 12e4) { P.recent = P.match = P.same = null; P.fresh = Date.now(); } draw(); scrollTo(0, 0); }
   if ('person' in d) openPerson(uid, name); if ('follow' in d) follow(uid || P.page.uid, name || P.page.name); if ('unfollow' in d) unfollow(uid || P.page.uid);
   if ('more' in d) moreSheet(uid, name, c.dataset.rid, find()?.text || P.page?.info?.bio || '');
   if ('reveal' in d) { t.previousElementSibling.hidden = false; t.remove(); }
@@ -308,7 +320,7 @@ $('v-readers').addEventListener('click', e => {
 });
 $('v-readers').addEventListener('submit', e => {
   if (e.target.id === 'psf') { e.preventDefault(); const q = P.q = $('ps1').value.trim().toLowerCase().replace(/^@/, ''); $('ps1').blur(); if (!q) { P.found = null; return draw(); } act(async () => { P.found = (await rows(F.query(col('users'), F.where('username', '>=', q), F.where('username', '<', q + '\uf8ff'), F.limit(10)))).filter(u => u.id !== user.uid && !P.blocks.has(u.id)); }); }
-  if (e.target.id === 'bf') { e.preventDefault(); const bio = $('bio').value.trim().slice(0, 200); $('bio').blur(); act(async () => { await F.setDoc(ref('users', user.uid), { ...me, bio }); me = { ...me, bio }; }, 'Saved.'); }
+  if (e.target.id === 'bf') { e.preventDefault(); const bio = $('bio').value.trim().slice(0, 200); $('bio').blur(); act(async () => { const no = await wordCheck(bio); if (no) return toast(no); await F.setDoc(ref('users', user.uid), { ...me, bio }); me = { ...me, bio }; toast('Saved.'); }); }
 });
 // Come back signed in
 try { if (localStorage.getItem('verso-in')) { authReady = undefined; cloud().then(() => authReady = true, () => authReady = false).then(draw); } } catch (e) { }

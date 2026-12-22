@@ -233,21 +233,32 @@ async function bookCard(b, o) {
   if (rv) { x.fillStyle = '#f3f6ee'; text(x, b.review.replace(/\s+/g, ' '), 540, y + 46, 860, 40, Math.max(2, Math.min(7, Math.floor((1770 - y) / 49))), 'Instrument'); }
   foot(x); return c;
 }
+// Months are written like 2026-12, so the year card can draw them too
+const monthName = m => noon(m + '-01').toLocaleDateString('en-US', { month: 'long' });
+const lastMonth = () => shift(today().slice(0, 7) + '-01', -1).slice(0, 7);
+const monthHas = m => finishes(m).length > 0 || D.days.some(d => d.startsWith(m));
+function monthSheet() {
+  const L = [...new Set([...all().flatMap(([, b]) => [...b.reads, b.finished].filter(Boolean)), ...D.days].map(d => d.slice(0, 7)))].filter(monthHas).sort().reverse().slice(0, 24);
+  sheet(`<div class="step" style="min-height:0"><h2>Which month?</h2><div class="moods">${L.map(m => `<button data-mo="${m}">${monthName(m)} <span class="soft">${m.slice(0, 4)}</span></button>`).join('')}</div><button class="link" data-do="close">Cancel</button></div>`);
+  $('sb').querySelectorAll('[data-mo]').forEach(b => b.onclick = () => shareSheet('month', b.dataset.mo));
+}
 async function yearCard(y) {
+  const mo = String(y).length > 4;
   const [c, x] = await newCard(), F = finishes(y), U = [...new Map(F.map(f => [f.id, f.b])).values()], R = U.filter(rated).sort((a, b) => b.rating - a.rating), pages = F.reduce((a, f) => a + f.b.pages, 0);
-  x.fillStyle = '#a9cdbd'; x.font = '52px Gloock, serif'; x.fillText('My ' + y + ' in books', 540, 190);
+  x.fillStyle = '#a9cdbd'; x.font = '52px Gloock, serif'; x.fillText('My ' + (mo ? monthName(y) : y) + ' in books', 540, 190);
   x.fillStyle = '#f3f6ee'; x.font = '300px Gloock, serif'; x.fillText(F.length, 540, 470); x.font = '600 46px Instrument, sans-serif'; x.fillText(F.length === 1 ? 'book finished' : 'books finished', 540, 550);
   const top = (R.length ? R : U).slice(0, 3), pics = await Promise.all(top.map(coverImage)), w = 270, gap = 40, L = 540 - (top.length - 1) * (w + gap) / 2;
   top.forEach((b, n) => { paintCover(x, pics[n], b, L + n * (w + gap), 660, w, 405); if (rated(b)) paintStars(x, b.rating, L + n * (w + gap), 1118, 19); });
   const au = {}; U.forEach(b => b.author && (au[b.author] = (au[b.author] || 0) + 1)); const fav = Object.entries(au).sort((a, b) => b[1] - a[1])[0], mins = D.log.filter(l => l.d.startsWith(String(y))).reduce((a, l) => a + l.m, 0);
-  const facts = [pages && [pages.toLocaleString(), 'pages'], R.length && [(R.reduce((a, b) => a + b.rating, 0) / R.length).toFixed(2), 'average stars'], mins >= 60 && [Math.round(mins / 60), 'hours timed']].filter(Boolean);
+  const logged = mo ? Object.entries(D.daily).reduce((a, [d, n]) => a + (d.startsWith(y) ? n : 0), 0) : 0, pg = logged || pages, days = mo ? D.days.filter(d => d.startsWith(y)).length : 0;
+  const facts = [pg && [pg.toLocaleString(), 'pages'], days && [days, days === 1 ? 'day reading' : 'days reading'], R.length && [(R.reduce((a, b) => a + b.rating, 0) / R.length).toFixed(2), 'average stars'], !mo && mins >= 60 && [Math.round(mins / 60), 'hours timed']].filter(Boolean);
   facts.forEach(([n, t], k) => { const fx = 540 + (k - (facts.length - 1) / 2) * 320; x.fillStyle = '#f3f6ee'; x.font = '84px Gloock, serif'; x.fillText(n, fx, 1330); x.fillStyle = '#a9cdbd'; x.font = '500 34px Instrument, sans-serif'; x.fillText(t, fx, 1384); });
   if (fav && fav[1] > 1) { x.fillStyle = '#a9cdbd'; x.font = '500 38px Instrument, sans-serif'; x.fillText('Most read author', 540, 1530); x.fillStyle = '#f3f6ee'; text(x, fav[0], 540, 1610, 900, 68, 1, 'Gloock'); }
   foot(x); return c;
 }
 // A short caption that fits in a post on X
 function caption(b, y) {
-  if (!b) { const n = finishes(y).length; return `I finished ${plural(n, 'book')} in ${y}.`; }
+  if (!b) { const n = finishes(y).length; return `I finished ${plural(n, 'book')} in ${String(y).length > 4 ? monthName(y) : y}.`; }
   const head = `${b.title}${b.author ? ' by ' + b.author : ''}${rated(b) ? `\n${b.rating} out of 5 stars` : ''}`, room = 270 - head.length, t = shareOpts.review ? b.review.replace(/\s+/g, ' ').trim() : '';
   return head + (t && room > 40 ? '\n\n' + (t.length > room ? t.slice(0, room - 1).replace(/\s+\S*$/, '') + '…' : t) : '');
 }
@@ -260,7 +271,7 @@ async function shareSheet(kind, id) {
   const c = b ? await bookCard(b, { ...shareOpts }) : await yearCard(id), blob = await new Promise(r => c.toBlob(r, 'image/png')); if (!$('sheet').open || !$('sh')) return;
   const words = caption(b, id); $('shc').onclick = () => navigator.clipboard.writeText(words).then(() => toast('Caption copied. Paste it into your post.'), () => toast('Copying didn’t work. Try again.'));
   $('shx').onclick = () => { const a = document.createElement('a'); a.href = 'https://x.com/intent/post?text=' + encodeURIComponent(words); a.target = '_blank'; a.rel = 'noopener'; a.click(); };
-  shareFile = new File([blob], b ? 'book.png' : 'my-year-in-books.png', { type: 'image/png' }); const u = URL.createObjectURL(blob);
+  shareFile = new File([blob], b ? 'book.png' : kind === 'month' ? 'my-month-in-books.png' : 'my-year-in-books.png', { type: 'image/png' }); const u = URL.createObjectURL(blob);
   $('sb').querySelector('.card').innerHTML = `<img src="${u}" alt="Preview of your share image">`; const btn = $('sh'); btn.disabled = false;
   btn.onclick = async () => {
     if (navigator.canShare?.({ files: [shareFile] })) { try { await navigator.share({ files: [shareFile] }); } catch (e) { if (e.name !== 'AbortError') toast('Sharing didn’t work. Press and hold the image to save it.'); } }

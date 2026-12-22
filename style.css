@@ -135,3 +135,16 @@ button:disabled{opacity:.55}
 .tt{all:unset;cursor:pointer;overflow-wrap:anywhere}.tt:focus-visible{outline:3px solid var(--mint);outline-offset:2px}
 .btn{display:inline-flex;align-items:center;min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--panel);padding:0 14px;font-weight:600;text-decoration:none;color:inherit}
 .pw input[type=password]+button .off{display:none}
+
+/* Likes, replies, groups, lists */
+.foot{display:flex;gap:18px;margin-top:10px}.act{display:inline-flex;align-items:center;gap:7px;min-height:40px;border:0;background:none!important;padding:0 4px;color:var(--soft);font-weight:600;font-size:15px}.act svg{width:22px;height:22px;margin:0}.act.on{color:var(--hot)}.act.on svg{fill:var(--hot)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.rep{padding:14px 0;border-bottom:1px solid var(--line)}.rep .who{margin-bottom:0}.rep .who b{display:inline-flex;align-items:center}.rep .rt{margin:4px 0}
+.note{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px;text-align:left;width:100%;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;padding:14px 0;font-weight:400;overflow-wrap:anywhere}.note b{font-weight:600}
+.grp{display:flex;gap:14px;align-items:center;width:100%;text-align:left;border:0;border-radius:16px;background:var(--deep);padding:12px;margin-bottom:10px;font-weight:400}.grp>span:first-child:not(:last-child){width:48px;flex:none}.grp>span:last-child{flex:1;display:grid;gap:7px}.grp .cover,.li .cover{font-size:8px}.grp .cover>span,.li .cover>span{padding:5px 3px 3px 8px}.grp .bar{display:block;height:8px}
+.mem{margin-bottom:14px}.mem p{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}.mem p>span:first-child{display:inline-flex;align-items:center;font-weight:600}.mem .bar{height:8px}
+.pr{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}.pr i{width:22px;height:22px;border-radius:50%;background:var(--off)}.pr .r{background:var(--mint)}
+.pickr input[type=checkbox]{min-height:0;width:26px;height:26px;accent-color:var(--mint)}.in label.pickr{display:grid;gap:14px;font-weight:400}.li{padding:10px 0;border-bottom:1px solid var(--line)}
+#nav .dot,#rtabs .dot{position:relative}#nav .dot::after,#rtabs .dot::after{content:"";position:absolute;width:10px;height:10px;border-radius:50%;background:var(--hot);top:4px;left:calc(50% + 10px)}#rtabs .dot::after{left:auto;right:6px;top:6px}
+.in label.chk{display:flex;gap:12px;font-weight:400}.in label.chk>input{width:24px}
+#rtabs{gap:6px}#rtabs button{padding:0 11px;font-size:15px}
