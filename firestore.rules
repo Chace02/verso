@@ -24,6 +24,12 @@ service cloud.firestore {
       allow get: if on();
     }
 
+    // Banned accounts can't post. Only Verso's owner can ban.
+    match /banned/{u} {
+      allow read, delete: if admin();
+      allow create, update: if admin() && u != me() && request.resource.data.keys().hasOnly(['user', 'at']) && text(request.resource.data.user, 20);
+    }
+
     match /users/{u} {
       allow read: if on();
       allow create: if on() && u == me() && okUser(request.resource.data) && !has(request.resource.data.username, words().names)
@@ -56,7 +62,7 @@ service cloud.firestore {
       allow update: if (canPost() && resource.data.uid == me() && okReview(request.resource.data) && (request.resource.data.text == resource.data.text || clean(request.resource.data.text)) && counts(request.resource.data) == counts(resource.data) && request.resource.data.at == request.time)
         || (on() && (likeStep() || replyStep()))
         || (on() && resource.data.uid == me() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['priv']) && request.resource.data.priv == getAfter(/databases/$(db)/documents/users/$(me())).data.private);
-      allow delete: if on() && resource.data.uid == me();
+      allow delete: if (on() && resource.data.uid == me()) || admin();
       function counts(d) { return [d.get('likes', 0), d.get('replies', 0)]; }
       function changed(k) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(k); }
       // The numbers under a review only move by one, together with a real like or reply
@@ -80,9 +86,9 @@ service cloud.firestore {
     }
 
     match /likes/{id} {
-      allow read: if on() && (resource.data.uid == me() || resource.data.to == me());
+      allow read: if (on() && (resource.data.uid == me() || resource.data.to == me())) || admin();
       allow create: if canPost() && okLike(request.resource.data);
-      allow delete: if on() && (resource.data.uid == me() || resource.data.to == me());
+      allow delete: if (on() && (resource.data.uid == me() || resource.data.to == me())) || admin();
       function okLike(d) {
         return d.keys().hasOnly(['uid', 'user', 'rid', 'to', 'title', 'at']) && d.uid == me() && id == me() + '_' + d.rid && d.user == profile(me()).username && d.at == request.time
           && d.to == review(d.rid).uid && d.to != me() && d.title == review(d.rid).title && canSee(review(d.rid)) && !blockedBy(d.to);
@@ -93,7 +99,7 @@ service cloud.firestore {
     match /replies/{id} {
       allow read: if on() && (resource.data.uid == me() || resource.data.to == me() || canSee(review(resource.data.rid)));
       allow create: if canPost() && okReply(request.resource.data);
-      allow delete: if on() && (resource.data.uid == me() || resource.data.to == me());
+      allow delete: if (on() && (resource.data.uid == me() || resource.data.to == me())) || admin();
       function okReply(d) {
         return d.keys().hasOnly(['uid', 'user', 'rid', 'to', 'title', 'text', 'spoiler', 'at']) && d.uid == me() && d.user == profile(me()).username && d.at == request.time
           && text(d.text, 500) && d.text.size() > 0 && d.spoiler is bool && kind(d.text)
@@ -107,7 +113,7 @@ service cloud.firestore {
       allow list: if on() && resource.data.uid == me();
       allow create: if canPost() && okList(request.resource.data);
       allow update: if canPost() && resource.data.uid == me() && okList(request.resource.data);
-      allow delete: if on() && resource.data.uid == me();
+      allow delete: if (on() && resource.data.uid == me()) || admin();
       function okList(d) {
         return d.keys().hasOnly(['uid', 'user', 'title', 'note', 'books', 'at']) && d.uid == me() && d.user == profile(me()).username && d.at == request.time
           && text(d.title, 80) && d.title.size() > 0 && text(d.note, 300) && clean(d.title + ' ' + d.note) && d.books is list && d.books.size() > 0 && d.books.size() <= 50;
@@ -150,7 +156,7 @@ service cloud.firestore {
     match /notes/{id} {
       allow read: if on() && (resource.data.uid == me() || joined(resource.data.gid));
       allow create: if canPost() && joined(request.resource.data.gid) && okNote(request.resource.data);
-      allow delete: if on() && (resource.data.uid == me() || group(resource.data.gid).uid == me());
+      allow delete: if (on() && (resource.data.uid == me() || group(resource.data.gid).uid == me())) || admin();
       function okNote(d) {
         return d.keys().hasOnly(['gid', 'uid', 'user', 'text', 'n', 'at', 'ch', 'bk']) && d.get('ch', 0) is int && d.get('ch', 0) >= 0 && d.get('ch', 0) <= 300 && text(d.get('bk', ''), 130) && d.uid == me() && d.user == profile(me()).username && d.at == request.time && text(d.text, 500) && d.text.size() > 0 && kind(d.text) && d.n is number && d.n >= 0 && d.n <= 100;
       }
