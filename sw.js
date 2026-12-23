@@ -1,8 +1,9 @@
 /* sw.js: keeps a copy of the app on the phone so it opens offline.
-   It asks the internet first, so updates arrive by themselves. */
-const CACHE = 'verso-28', COVERS = 'verso-covers';
-const FILES = ['./', 'index.html', 'style.css', 'search.js', 'extras.js', 'move.js', 'app.js', 'social.js', 'circle.js', 'club.js', 'recs.js', 'news.js', 'start.js', 'shelf.js', 'wheel.js', 'bell.js', 'privacy.html', 'gloock.woff2', 'instrument.woff2', 'icon-180.png', 'manifest.webmanifest', 'manifest-android.webmanifest'];
-self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); });
+   It opens from the saved copy, so it's instant on any signal. A new version downloads as one
+   complete set in the background, so files from two versions never mix. Change the number below to release one. */
+const CACHE = 'verso-29', COVERS = 'verso-covers';
+const FILES = ['./', 'index.html', 'style.css', 'search.js', 'extras.js', 'move.js', 'app.js', 'social.js', 'circle.js', 'club.js', 'recs.js', 'news.js', 'start.js', 'shelf.js', 'wheel.js', 'bell.js', 'firebase.js', 'privacy.html', 'gloock.woff2', 'instrument.woff2', 'icon-180.png', 'manifest.webmanifest', 'manifest-android.webmanifest'];
+self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n !== CACHE && n !== COVERS).map(n => caches.delete(n)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
@@ -10,11 +11,8 @@ self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || u.origin !== location.origin || !u.href.startsWith(self.registration.scope)) return;
   if (u.pathname.endsWith('/cal.ics')) return e.respondWith(calendar(u.searchParams)); // release-day reminders
   e.respondWith((async () => {
-    const c = await caches.open(CACHE), saved = await c.match(e.request, { ignoreSearch: true });
-    const fresh = fetch(e.request, { cache: 'no-cache' }).then(r => { if (r.ok) c.put(e.request, r.clone()); return r.ok || !saved ? r : saved; }); // site down? use the saved copy
-    if (!saved) return fresh;
-    fresh.catch(() => {});
-    return Promise.race([fresh.catch(() => saved), new Promise(r => setTimeout(() => r(saved), 2500))]);
+    const c = await caches.open(CACHE), saved = await c.match(e.request, { ignoreSearch: true }); if (saved) return saved;
+    const r = await fetch(e.request, { cache: 'no-cache' }); if (r.ok) e.waitUntil(c.put(e.request, r.clone())); return r; // the barcode reader and other extras, kept once used
   })());
 });
 

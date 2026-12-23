@@ -589,5 +589,17 @@ let skipInstall = false, installEvent = null;
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvent = e; draw(); });
 // A link ending in #sam greets Sam. Names come from the link, never from this code.
 try { const n = decodeURIComponent(location.hash.slice(1)).replace(/[^\p{L} '-]/gu, '').trim(); if (n && !D.name) { D.name = n[0].toUpperCase() + n.slice(1, 30); store(); } } catch (e) { }
-if ('serviceWorker' in navigator && isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
+// Updates: a new version downloads by itself, then takes over right after opening or on coming back, never while someone is busy
+if ('serviceWorker' in navigator && isSecureContext) {
+  const sw = navigator.serviceWorker, opened = Date.now(); let had = !!sw.controller, ready = false, away = 0, checked = Date.now(), touched = false;
+  const busy = () => !!document.querySelector('dialog[open]') || [...document.querySelectorAll('.view:not([hidden]) :is(input:not([type=checkbox],[type=radio],[type=range]),textarea)')].some(i => i === document.activeElement || (i.value && i.value !== i.defaultValue));
+  const swap = () => { if (ready && !busy()) location.reload(); };
+  addEventListener('pointerdown', () => touched = true, true); addEventListener('keydown', () => touched = true, true);
+  sw.addEventListener('controllerchange', () => { if (!had) { had = true; return; } ready = true; if (!touched && Date.now() - opened < 15000) swap(); });
+  sw.register('sw.js', { updateViaCache: 'none' }).then(reg => document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { away = Date.now(); return; }
+    if (away && Date.now() - away > 20000) swap();
+    if (Date.now() - checked > 36e5) { checked = Date.now(); reg.update().catch(() => {}); }
+  })).catch(() => {});
+}
 addEventListener('DOMContentLoaded', () => { joinTwins(); go('home'); backfill(); }); // once every script is in
