@@ -26,12 +26,13 @@ Someone close to me tracks their reading across Goodreads, Fable, Kindle and Aud
 - **Look ahead:** countdowns for upcoming books and a mood-based picker
 - **Look back:** a yearly goal, a year in review and shareable images
 - **Read with others:** post reviews, follow readers, approve followers on a private account, and find people whose ratings match yours
-- **Talk about books:** likes and replies, buddy reads with notes that stay hidden until you reach that point, book clubs with voting, reading challenges, and lists anyone can open
+- **Talk about books:** likes and replies, buddy reads with notes that stay hidden until you reach that point, book clubs with voting, a favorite quote with your review, reading challenges, and lists anyone can open
 - **Find your people:** compare taste with another reader, get picks from readers like you, and check content notes before you start
 - **Make it yours:** four color themes, your own shelves, editing many books at once, private reading notes and a daily goal
 - **Listen:** audiobook progress in hours and minutes
 - **Decide:** a mood picker and a reading wheel, for one person or a whole club
 - **Recommendations:** picks based on what you rated highly, worked out on the phone, each with a reason
+- **New and popular books:** new releases, bestsellers and upcoming books by authors you read
 - **Notification center:** likes, replies, follows, invites and club news in one place
 - **Feedback:** a board for ideas, with votes, and private bug reports
 - **Kept civil:** slurs, hate and personal attacks are refused, in the app and again by the database
@@ -49,7 +50,7 @@ search ──► Open Library ──┐
 
 - **Two catalogs, one list.** Each has gaps: Open Library knows page counts and series order, and Apple Books covers more indie authors. Results are merged by title and author, then ranked by how well they match, allowing for typos.
 - **Private by default.** Without an account, books, ratings and reviews stay in the browser's storage on the phone. Only search terms, plus titles, authors and barcodes for lookups, go to the catalogs. Nothing is posted unless someone turns it on for that book.
-- **Rules enforced by the database, not the app.** Accounts run on Firebase. `firestore.rules` decides who can read and change what, so a modified app still can't read a private account. 235 checks try to break those rules, including impersonation, self-approved follows and reading someone else's library.
+- **Rules enforced by the database, not the app.** Accounts run on Firebase. `firestore.rules` decides who can read and change what, so a modified app still can't read a private account. 239 checks try to break those rules, including impersonation, self-approved follows and reading someone else's library.
 - **Nothing is trusted blindly.** Catalog results, imported files and backups are checked field by field, and text is escaped before it's shown.
 - **Works offline.** A service worker keeps a copy of the app. Search needs a connection.
 
@@ -88,6 +89,7 @@ firebase deploy --only hosting --project your-project
 | `circle.js` | Likes, replies, buddy reads, challenges, lists and invite links |
 | `club.js` | Comparing readers, picks, content notes, book clubs and feedback |
 | `recs.js` | Recommendations from your own ratings |
+| `news.js` | New releases, bestsellers and books by your authors |
 | `bell.js` | Notification center |
 | `start.js` | Quick start, tour, themes, quote cards and the daily goal |
 | `shelf.js` | Shelves, editing many books at once and reading notes |

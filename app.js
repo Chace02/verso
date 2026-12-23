@@ -55,7 +55,7 @@ function tidy(b) {
     progress: num(+b.progress, 0, 100) || 0, started: date(b.started), finished: date(b.finished), reads: (Array.isArray(b.reads) ? b.reads : []).filter(date),
     added: +b.added || Date.now(), touched: +b.touched || Date.now(), snooze: +b.snooze || 0, looked: +b.looked || 0,
     release: date(b.release), moods: (Array.isArray(b.moods) ? b.moods : []).filter(m => typeof m === 'string' && m in MOODS), v: +b.v || 0,
-    shared: b.shared === true, spoiler: b.spoiler === true, was: b.was && typeof b.was === 'object' ? { progress: num(+b.was.progress, 0, 100) || 0, page: num(+b.was.page, 0, 20000) || 0, pos: num(+b.was.pos, 0, 30000) || 0, finished: date(b.was.finished) } : null, // where you were before marking it finished
+    shared: b.shared === true, spoiler: b.spoiler === true, pubq: txt(b.pubq, 300), was: b.was && typeof b.was === 'object' ? { progress: num(+b.was.progress, 0, 100) || 0, page: num(+b.was.page, 0, 20000) || 0, pos: num(+b.was.pos, 0, 30000) || 0, finished: date(b.was.finished) } : null, // where you were before marking it finished
     page: num(+b.page, 0, 20000) || 0, pct: typeof b.pct === 'boolean' ? b.pct : null, hide: b.hide === true, len: num(+b.len, 0, 30000) || 0, pos: num(+b.pos, 0, 30000) || 0, shelves: (Array.isArray(b.shelves) ? b.shelves : []).map(x => txt(x, 30)).filter(Boolean).slice(0, 30),
     notes: (Array.isArray(b.notes) ? b.notes : []).filter(x => x && x.x).map(x => ({ x: txt(x.x, 1500), w: txt(x.w, 40), at: +x.at || 0 })).slice(-300), gen: (Array.isArray(b.gen) ? b.gen : []).filter(g => typeof g === 'string').map(g => txt(g, 20)).slice(0, 8) // page you're on, counts in percent, kept off the Now page
   };
@@ -116,7 +116,7 @@ function save(id, { again, ...patch }, note) {
   }
   if ((patch.progress != null && patch.progress !== old.progress) || (patch.page != null && patch.page !== curPage(old)) || (patch.status === 'finished' && old.status === 'reading')) markDay();
   if (b.status !== 'reading' && D.session?.id === id) D.session = null;
-  const post = ['rating', 'review', 'spice', 'shared', 'spoiler', 'title', 'author', 'cover'].some(k => k in patch);
+  const post = ['rating', 'review', 'spice', 'shared', 'spoiler', 'title', 'author', 'cover', 'pubq'].some(k => k in patch) || ('quotes' in patch && !!old.pubq);
   if (b.shared || old.shared) if (post) queueReview(id, b, old);
   D.books[id] = b; D.changes++; store(); draw();
   if (P.groups?.length && (b.progress !== old.progress || b.status !== old.status)) { clearTimeout(save.t); save.t = setTimeout(() => pushGroups().catch(() => {}), 2500); } // tell reading buddies
@@ -223,7 +223,7 @@ function put(el, html) { if (el.shown !== html) el.innerHTML = el.shown = html; 
 function draw(quiet) {
   if (batching) return;
   const rows = () => [...document.querySelectorAll('.view:not([hidden]) .strip')].map(e => [e.closest('section,article')?.querySelector('h2')?.textContent, e]), at = new Map(rows().map(([k, e]) => [k, e.scrollLeft]));
-  ({ home: drawHome, library: drawLibrary, add: () => { drawHits(quiet === true); put($('recs'), hits.length ? '' : recsBlock()); }, year: drawYear, readers: () => drawReaders(), bell: () => drawBell() })[view]();
+  ({ home: drawHome, library: drawLibrary, add: () => { drawHits(quiet === true); put($('recs'), hits.length ? '' : recsBlock() + newsBlock()); }, year: drawYear, readers: () => drawReaders(), bell: () => drawBell() })[view]();
   for (const [k, e] of rows()) if (at.get(k)) e.scrollLeft = at.get(k); // sideways rows stay where you left them
 }
 
@@ -499,7 +499,7 @@ function joinTwins(mine = new Set()) {
   for (const [id, b] of all().sort((x, y) => mine.has(y[0]) - mine.has(x[0]) || x[1].added - y[1].added)) {
     const id0 = seen.get(key(b)); if (!id0) { seen.set(key(b), id); continue; }
     const a = D.books[id0], [n, o] = a.touched >= b.touched ? [a, b] : [b, a], j = { ...n, touched: Date.now(), shared: a.shared || b.shared };
-    for (const f of ['author', 'series', 'no', 'year', 'pages', 'cover', 'isbn', 'source', 'review', 'dnf', 'started', 'finished', 'release', 'len']) j[f] ||= o[f];
+    for (const f of ['author', 'series', 'no', 'year', 'pages', 'cover', 'isbn', 'source', 'review', 'dnf', 'started', 'finished', 'release', 'len', 'pubq']) j[f] ||= o[f];
     for (const f of ['rating', 'spice', 'pct']) j[f] ??= o[f];
     for (const f of ['tags', 'shelves', 'quotes', 'reads', 'moods', 'gen']) j[f] = [...new Set([...n[f], ...o[f]])];
     j.notes = [...n.notes, ...o.notes.filter(x => !n.notes.some(y => y.at === x.at && y.x === x.x))].sort((x, y) => x.at - y.at);

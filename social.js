@@ -91,19 +91,30 @@ async function sendReviews() {
   if (!me || !verified()) return;
   for (const [k, id] of Object.entries(D.outbox)) {
     const b = D.books[id], r = ref('reviews', user.uid + '_' + k);
+    const q = b?.shared && b.quotes.includes(b.pubq) ? b.pubq : '', qno = q && await wordCheck(q); if (qno) { D.books[id].pubq = ''; toast('Your quote from ' + b.title + ' wasn’t posted. ' + qno); }
     const no = b?.shared && await wordCheck(b.review); if (no) { delete D.outbox[k]; toast('Your review of ' + b.title + ' wasn’t updated on Between Pages. ' + no); continue; }
-    if (b?.shared) await F.setDoc(r, { uid: user.uid, user: me.username, key: k, title: b.title, author: b.author, cover: goodCover(b.cover), rating: b.rating, spice: b.spice, text: b.review.slice(0, 4000), spoiler: b.spoiler, priv: me.private, at: F.serverTimestamp() }, { merge: true });
+    if (b?.shared) await F.setDoc(r, { uid: user.uid, user: me.username, key: k, title: b.title, author: b.author, cover: goodCover(b.cover), rating: b.rating, spice: b.spice, text: b.review.slice(0, 4000), quote: qno ? '' : q, spoiler: b.spoiler, priv: me.private, at: F.serverTimestamp() }, { merge: true });
     else { await purgeReview(r.id); await F.deleteDoc(r); }
     if (D.outbox[k] === id) delete D.outbox[k];
     P.feed = P.recent = null;
   }
 }
+// One short quote can go along with a review
+function quotePick(b) {
+  const L = b.quotes.filter(q => q.length <= 300);
+  return L.length ? `<label class="lab">Favorite quote to post with it<select id="pq"><option value="">None</option>${L.map((q, i) => `<option value="${i}"${q === b.pubq ? ' selected' : ''}>${esc(clip(q, 70))}</option>`).join('')}</select></label>` : `<p class="soft small">${b.quotes.length ? 'Your saved quotes are too long to post. Save one under 300 characters to add it to your review.' : 'Save a favorite quote below and you can post it with your review.'}</p>`;
+}
+document.addEventListener('change', async e => {
+  if (e.target.id !== 'pq') return; const id = cur, b = D.books[id], q = e.target.value === '' ? '' : b.quotes.filter(q => q.length <= 300)[+e.target.value] || '';
+  const no = q && await wordCheck(q).catch(() => ''); if (no) { fill(); return toast(no); }
+  save(id, { pubq: q }); if (cur === id) fill(); if (b.shared) toast(q ? 'Quote added to your review.' : 'Quote taken off your review.');
+});
 // The "Share on Between Pages" part of a book's page
 function shareBox(b) {
   const can = (rated(b) || b.review) && ['finished', 'stopped'].includes(b.status);
   if (!user || !me) return can ? '<button class="link small" data-do="readers">Post this on Between Pages with a free account</button>' : ''; // one quiet line, and only once there is something to post
   return `<div class="panel in2" style="padding:16px">${!can && !b.shared ? '' : `<div class="sw"><span><b>Post on Between Pages</b><br><span class="soft small">${!can ? 'Finish the book and add a rating or review first.' : me.private ? 'Only your approved followers will see it.' : 'Anyone signed in to Between Pages can see it.'}</span></span><button role="switch" aria-checked="${!!b.shared}" aria-label="Post on Between Pages" data-do="toggleshare"></button></div>`}
-  ${b.shared ? `<div class="sw"><span>Hide it as a spoiler</span><button role="switch" aria-checked="${!!b.spoiler}" aria-label="Hide it as a spoiler" data-do="togglespoiler"></button></div>` : ''}<div class="row"><button data-do="bookreaders">What other readers think</button><button data-do="notescur">Content notes</button>${['finished', 'stopped'].includes(b.status) ? '' : '<button data-do="buddycur">Buddy read</button>'}</div></div>`;
+  ${b.shared ? `<div class="sw"><span>Hide it as a spoiler</span><button role="switch" aria-checked="${!!b.spoiler}" aria-label="Hide it as a spoiler" data-do="togglespoiler"></button></div>` : ''}${can || b.shared ? quotePick(b) : ''}<div class="row"><button data-do="bookreaders">What other readers think</button><button data-do="notescur">Content notes</button>${['finished', 'stopped'].includes(b.status) ? '' : '<button data-do="buddycur">Buddy read</button>'}</div></div>`;
 }
 
 /* ---------- Readers tab ---------- */
@@ -117,9 +128,10 @@ function showPass(t) { const i = t.previousElementSibling, on = i.type === 'pass
 const okReview = r => r && typeof r.title === 'string' && !P.blocks?.has(r.uid);
 function reviewCard(r, showBook = true) {
   const mine = r.uid === user.uid, b = { title: r.title, author: r.author, cover: goodCover(r.cover), rating: r.rating };
+  const q = String(r.quote || '').trim().replace(/^["“”]+|["“”]+$/g, ''), words = (r.text ? `<p class="rt">${esc(r.text)}</p>` : '') + (q ? `<blockquote class="rq">“${esc(q)}”</blockquote>` : '');
   return `<article class="rev" data-uid="${esc(r.uid)}" data-user="${esc(r.user)}" data-rid="${esc(r.id)}"><div class="who"><button class="link" data-person>${face(r.user)}@${esc(r.user)}</button><span class="soft small">${when(r.at)}</span>${mine || P.follows.has(r.uid) || P.page?.uid ? '' : '<button class="fol" data-follow>Follow</button>'}${mine ? '' : '<button class="icon" data-more aria-label="Report or block">•••</button>'}</div>
   <div class="${showBook ? 'rb' : ''}">${showBook ? `<button class="cover" data-bookpage style="background:${tint(b.title)}" aria-label="Reviews of ${esc(b.title)}">${art(b)}</button>` : ''}<div>${showBook ? `<b class="ti">${esc(r.title)}</b><br><span class="soft small">${esc(r.author)}</span><br>` : ''}${rated(b) ? stars(b) + ` <small>${b.rating}</small>` : ''}${showBook && !mine && rated(same(b)?.[1] || {}) ? ` <small class="soft">You gave it ${same(b)[1].rating}</small>` : ''}${r.spice ? ` <small class="soft">Spice ${+r.spice} of 5</small>` : ''}
-  ${r.text ? r.spoiler && !mine ? `<p class="rt" hidden>${esc(r.text)}</p><button data-reveal>Show spoiler</button>` : `<p class="rt">${esc(r.text)}</p>` : ''}${showBook && !mine && !same(b) ? '<div><button data-wantit>Want it</button></div>' : ''}</div></div>${reviewFoot(r)}</article>`;
+  ${words ? r.spoiler && !mine ? `<div hidden>${words}</div><button data-reveal>Show spoiler</button>` : words : ''}${showBook && !mine && !same(b) ? '<div><button data-wantit>Want it</button></div>' : ''}</div></div>${reviewFoot(r)}</article>`;
 }
 const cards = (L, none, book) => L ? L.filter(okReview).length ? L.filter(okReview).map(r => reviewCard(r, book)).join('') : `<p class="soft">${none}</p>` : '<p class="soft">Loading…</p>';
 const personRow = (uid, name, extra = '') => `<div class="person" data-uid="${esc(uid)}" data-user="${esc(name)}"><button class="link" data-person>${face(name)}@${esc(name)}</button><span class="row">${extra}</span></div>`;
@@ -146,6 +158,7 @@ function drawReaders() {
     if (!P.recent) loadRecent(); if (!P.match) loadMatches();
     const twins = P.same?.filter(r => okReview(r) && !P.follows.has(r.uid)).slice(0, 12), shown = new Set(twins?.map(r => r.id));
     el.innerHTML = top + `<form id="psf" class="row"><input id="ps1" type="search" placeholder="Username" aria-label="Find a reader by username" autocapitalize="none" autocomplete="off" maxlength="21" value="${esc(P.q || '')}"><button class="go">Find</button></form>${P.found ? P.found.length ? P.found.map(u => personRow(u.id, u.username, followBtn(u.id, u.private))).join('') : '<p class="soft" style="margin-top:12px">No one with that username.</p>' : ''}
+    ${newsBlock()}
     <section class="block"><h2>Readers like you</h2>${!P.match ? '<p class="soft">Comparing ratings…</p>' : P.match.length ? P.match.map(m => personRow(m.uid, m.user, `<span class="soft small">${m.pct}% match on ${plural(m.n, 'book')}</span>${followBtn(m.uid)}`)).join('') : '<p class="soft">Rate more books, and people who rated the same ones will show up here as they join.</p>'}</section>
     ${picksBlock()}
     <section class="block"><h2>On books you’ve reviewed</h2><p class="soft small">From readers you don’t follow yet.</p>${cards(twins, 'Nothing yet. When someone new reviews a book you’ve rated or reviewed, it shows up here.')}</section>
