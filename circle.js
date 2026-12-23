@@ -73,8 +73,8 @@ async function dropCounted(kind, id, rid, patch) {
 }
 const removeReply = async x => { await dropCounted('replies', x.id, x.rid, { replies: F.increment(-1), last: x.id }); everyReview(x.rid, v => v.replies = Math.max(0, (+v.replies || 0) - 1)); };
 // A removed review takes its likes and replies with it
-async function purgeReview(rid) {
-  for (const k of ['likes', 'replies']) { const L = await rows(F.query(col(k), F.where('rid', '==', rid), F.where('to', '==', user.uid), F.limit(400))); if (L.length) { const b = F.writeBatch(db); L.forEach(x => b.delete(ref(k, x.id))); await b.commit(); } }
+async function purgeReview(rid, to = user.uid) {
+  for (const k of ['likes', 'replies']) { const L = await rows(F.query(col(k), F.where('rid', '==', rid), F.where('to', '==', to), F.limit(400))); if (L.length) { const b = F.writeBatch(db); L.forEach(x => b.delete(ref(k, x.id))); await b.commit(); } }
 }
 
 /* ---------- Who liked, replied or invited you. bell.js shows it ---------- */
@@ -136,7 +136,7 @@ function bookPicker(title, L, done, extra = '') { // one searchable list used in
 }
 const byRecent = () => all().sort((a, b) => b[1].touched - a[1].touched);
 const startBuddy = (id, t) => { if (t) t.disabled = true; const b = D.books[id]; return makeGroup('buddy', b.title, bookData(b), []).catch(e => { if (t) t.disabled = false; toast(say(e)); }); };
-const newBuddy = () => bookPicker('Which book?', byRecent().filter(([, b]) => !['finished', 'stopped'].includes(b.status)), startBuddy);
+const newBuddy = () => bookPicker('Which book?', byRecent().filter(([, b]) => !['finished', 'stopped'].includes(b.status)), startBuddy, '<button type="button" class="link" data-do="buddywheel">Can’t decide? Spin the wheel</button>');
 function newChallenge() {
   sheet(`<form id="cf" class="step">${sheetTop('New challenge')}<label class="lab">Name<input id="c1" maxlength="80" required value="12 books, 12 genres"></label><div class="row chips"><button type="button" data-pre="g">12 genres</button><button type="button" data-pre="s">Off my own shelf</button><button type="button" data-pre="">Blank</button></div><label class="lab">Prompts, one per line<textarea id="c2" rows="9">${GENRES.join('\n')}</textarea></label><p id="ce" role="alert"></p><div class="row"><button class="go">Create</button></div></form>`);
   $('cf').querySelectorAll('[data-pre]').forEach(b => b.onclick = () => { const k = b.dataset.pre; $('c2').value = k === 'g' ? GENRES.join('\n') : k === 's' ? SHELF.join('\n') : ''; $('c1').value = k === 'g' ? '12 books, 12 genres' : k === 's' ? 'Off my own shelf' : ''; });

@@ -57,7 +57,7 @@ async function syncNow() {
       D.cloudAt = m.at; if (JSON.stringify(D.books) !== had) D.dirty = true;
     }
     if (D.dirty || !m) {
-      D.dirty = false; const { books, goals, log, days, name, gone, daily, picks, seen, nope } = D, z = await squeeze(JSON.stringify({ books, goals, log, days, name, gone, daily, picks, seen, nope }), CompressionStream), n = Math.ceil(z.length / 9e5);
+      D.dirty = false; const { books, goals, log, days, name, gone, daily, picks, seen, nope, heard, aim, aimAt } = D, z = await squeeze(JSON.stringify({ books, goals, log, days, name, gone, daily, picks, seen, nope, heard, aim, aimAt }), CompressionStream), n = Math.ceil(z.length / 9e5);
       if (n > 8) throw Error('too big');
       const at = Date.now(), b = F.writeBatch(db); b.set(ref('libs', uid), { at, n });
       for (let i = 0; i < n; i++) b.set(ref('libs', uid, 'parts', String(i)), { b: F.Bytes.fromUint8Array(z.slice(i * 9e5, (i + 1) * 9e5)) });
@@ -259,7 +259,8 @@ const block = (uid, name) => act(async () => {
 }, 'Blocked @' + name + '.');
 function moreSheet(uid, name, rid, words, path) {
   const why = ['Spam', 'Harassment or hate', 'Unmarked spoiler', 'Sexual content involving minors', 'Something else'];
-  sheet(`<div class="step" style="min-height:0"><h2>@${esc(name)}</h2><button class="big" id="mb">Block</button><p class="soft small">You won’t see each other’s follows, and their reviews are hidden from you. If your account is public, they can still see your public reviews. Go private to stop that.</p><h3>Report ${path ? 'this' : rid ? 'this review' : 'this account'}</h3>${why.map(w => `<button class="big" data-why="${w}">${w}</button>`).join('')}<button class="link" data-do="close">Cancel</button></div>`);
+  sheet(`<div class="step" style="min-height:0"><h2>@${esc(name)}</h2><button class="big" id="mb">Block</button><p class="soft small">You won’t see each other’s follows, and their reviews are hidden from you. If your account is public, they can still see your public reviews. Go private to stop that.</p><h3>Report ${path ? 'this' : rid ? 'this review' : 'this account'}</h3>${why.map(w => `<button class="big" data-why="${w}">${w}</button>`).join('')}${P.admin ? `<h3>Owner tools</h3>${path || rid ? '<button class="big" id="mr">Remove this for everyone</button>' : ''}<button class="big" id="mx">Ban this account</button>` : ''}<button class="link" data-do="close">Cancel</button></div>`);
+  if ($('mr')) $('mr').onclick = () => ownRemove(path || 'reviews/' + rid); if ($('mx')) $('mx').onclick = () => ownBan(uid, name);
   $('mb').onclick = () => { $('sheet').close(); block(uid, name); };
   $('sb').querySelectorAll('[data-why]').forEach(b => b.onclick = () => { $('sheet').close(); act(() => F.addDoc(col('reports'), { by: user.uid, what: path || (rid ? 'reviews/' + rid : 'users/' + uid), user: name, reason: b.dataset.why, text: words.slice(0, 4000), at: F.serverTimestamp() }), 'Reported. Thank you.'); });
 }

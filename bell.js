@@ -41,9 +41,31 @@ function drawBell() {
 }
 function openBell() { bellFrom = view === 'bell' ? bellFrom : view; bellWas = D.seen; go('bell'); loadActivity(true); }
 function reportSheet(x) {
-  sheet(`<div class="step" style="min-height:0">${sheetTop('Report')}<p>About @${esc(x.user)}: <b>${esc(x.reason)}</b></p><p class="ans">${esc(x.text || 'No text')}</p><p class="soft small">${esc(x.what)}. To remove something or ban an account, use the Firebase console.</p><div class="row"><button class="go" id="rpd">Mark as handled</button><button id="rpp">See their profile</button></div></div>`);
-  $('rpd').onclick = () => { $('sheet').close(); act(async () => { await F.deleteDoc(ref('reports', x.id)); P.reports = P.reports.filter(y => y !== x); }, 'Handled.'); };
+  sheet(`<div class="step" style="min-height:0">${sheetTop('Report')}<p>About @${esc(x.user)}: <b>${esc(x.reason)}</b></p><p class="ans">${esc(x.text || 'No text')}</p><p class="soft small">${{ reviews: 'A review', replies: 'A reply', lists: 'A list', notes: 'A note in a buddy read or club', feedback: 'Feedback', users: 'The account itself' }[x.what.split('/')[0]] || esc(x.what)}</p><button class="go big" id="rpd">Nothing wrong, close it</button>${/^users\//.test(x.what) ? '' : '<button class="big" id="rpr">Remove it for everyone</button>'}<button class="big" id="rpb">Ban the account</button><button class="link" id="rpp">See their profile</button></div>`);
+  const shut = () => F.deleteDoc(ref('reports', x.id)).then(() => { P.reports = P.reports.filter(y => y.id !== x.id); draw(); }), whose = async () => { const d = await F.getDoc(ref('usernames', x.user)); return d.exists() ? d.data().uid : null; };
+  if ($('rpr')) $('rpr').onclick = () => ownRemove(x.what, shut); $('rpb').onclick = async () => { const u = await whose().catch(() => null); u ? ownBan(u, x.user, shut) : toast('That account is gone.'); };
+  $('rpd').onclick = () => { $('sheet').close(); act(async () => { await F.deleteDoc(ref('reports', x.id)); P.reports = P.reports.filter(y => y.id !== x.id); }, 'Handled.'); };
   $('rpp').onclick = () => { $('sheet').close(); act(async () => { const d = await F.getDoc(ref('usernames', x.user)); d.exists() ? openPerson(d.data().uid, x.user) : toast('That account is gone.'); }); };
+}
+/* ---------- Owner tools. The rules allow these only for accounts listed under admins. ---------- */
+function forget(path) { const [k, id] = path.split('/'); if (k === 'reviews') for (const a of ['feed', 'recent', 'same']) if (P[a]) P[a] = P[a].filter(r => r.id !== id); if (P.page?.list && k === 'reviews') P.page.list = P.page.list.filter(r => r.id !== id); if (P.page?.notes) P.page.notes = P.page.notes.filter(n => n.id !== id); if (k === 'feedback' && P.fb) P.fb = P.fb.filter(f => f.id !== id); }
+async function ownRemove(path, after) {
+  if (!await ask('Remove this for everyone?', 'It’s deleted for good. The person isn’t told.', 'Remove')) return;
+  act(async () => {
+    const [k, id] = path.split('/');
+    if (k === 'replies') { const r = await F.getDoc(ref(k, id)).catch(() => null), x = r?.exists() ? r.data() : null; if (x) await dropCounted(k, id, x.rid, { replies: F.increment(-1), last: id }); else await F.deleteDoc(ref(k, id)); }
+    else { if (k === 'reviews') await purgeReview(id, id.split('_')[0]).catch(() => {}); await F.deleteDoc(ref(k, id)); }
+    forget(path); await after?.();
+  }, 'Removed.');
+}
+async function ownBan(uid, name, after) {
+  if (uid === user.uid) return toast('That’s your own account.');
+  if (!await ask('Ban @' + name + '?', 'They can’t post, reply, like or follow anymore, and their public reviews are removed. You can undo the ban under Feedback, but not the removed reviews.', 'Ban')) return;
+  act(async () => {
+    await F.setDoc(ref('banned', uid), { user: name, at: F.serverTimestamp() });
+    const L = await rows(of(uid, true, 200)); for (const r of L) { await purgeReview(r.id, uid).catch(() => {}); await F.deleteDoc(ref('reviews', r.id)); forget('reviews/' + r.id); }
+    P.bans = null; P.fb = null; await after?.();
+  }, 'Banned @' + name + '.');
 }
 const approve = id => act(async () => { await F.updateDoc(ref('follows', id), { ok: true, okAt: F.serverTimestamp() }); const r = P.requests.find(x => x.id === id); P.requests = P.requests.filter(x => x !== r); P.followers.push({ ...r, ok: true }); dots(); });
 const decline = id => act(async () => { await F.deleteDoc(ref('follows', id)); P.requests = P.requests.filter(x => x.id !== id); P.followers = P.followers.filter(x => x.id !== id); dots(); });

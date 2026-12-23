@@ -19,6 +19,7 @@ function streaks() {
 }
 // How long is left in a book, worked out from timed sessions
 function forecast(id, b) {
+  if (AUDIO.test(b.source) && b.len) return b.progress ? hm(Math.max(1, b.len - curPos(b))) + ' left.' : '';
   const L = D.log.filter(x => x.id === id && x.q > x.p); if (!L.length || b.progress >= 100) return '';
   const got = L.reduce((a, x) => a + x.q - x.p, 0), min = L.reduce((a, x) => a + x.m, 0), left = 100 - b.progress; if (got < 3 || !min) return '';
   const span = 1 - daysTo(L.map(x => x.d).sort()[0]), out = ['About ' + hm(Math.max(1, Math.round(left * min / got / 5) * 5 || 5)) + ' left'];
@@ -35,56 +36,64 @@ function stopTimer() {
   sheet(`<form id="tm" class="step"><h2>${hm(mins)} of reading</h2>${mins > 240 ? '<p>That’s a long one. If you forgot to stop the timer, fix the minutes below.</p>' : ''}
   <label>Minutes<input id="tm-m" inputmode="numeric" maxlength="4" value="${mins}"></label>${whereBox(b)}
   <div class="row"><button class="go">Save session</button><button type="button" id="tm-x">Throw it away</button></div><button type="button" class="link" data-do="close">Keep the timer running</button></form>`);
-  const where = wireWhere(b);
+  const where = wireWhere(b); if (AUDIO.test(b.source)) $('w-readl').style.display = 'none'; // the timer already knows
   $('tm-x').onclick = () => { D.session = null; store(); $('sheet').close(); draw(); };
   $('tm').onsubmit = e => {
     e.preventDefault(); const m = Math.min(1440, Math.max(1, parseInt($('tm-m').value) || mins)), w = where();
-    D.log.push({ id: s.id, t: s.start, d: today(), m, p: b.progress, q: w.patch.progress }); D.session = null; $('sheet').close(); saveWhere(s.id, w);
+    D.log.push({ id: s.id, t: s.start, d: today(), m, p: b.progress, q: w.patch.progress }); D.session = null; $('sheet').close(); saveWhere(s.id, AUDIO.test(b.source) ? { ...w, heard: m } : w);
   };
 }
 
 /* ---------- Pages and percent ---------- */
 const AUDIO = /audible|spotify/i;
 const pctOf = (page, pages) => !pages ? 0 : page >= pages ? 100 : Math.min(99, Math.round(page / pages * 100)); // 100 only on the last page
+const curPos = b => b.pos || Math.round(b.progress * b.len / 100); // minutes into an audiobook
 const curPage = b => b.page || Math.round(b.progress * b.pages / 100);
 const readingNow = () => all().filter(([, b]) => b.status === 'reading').sort((a, b) => b[1].touched - a[1].touched);
 function progLine(b) {
-  const p = curPage(b), t = AUDIO.test(b.source) ? '' : b.pages ? `Page ${p} of ${b.pages}` : p ? 'Page ' + p : '';
+  const p = curPage(b), t = AUDIO.test(b.source) ? b.len ? `${hm(curPos(b))} of ${hm(b.len)}` : '' : b.pages ? `Page ${p} of ${b.pages}` : p ? 'Page ' + p : '';
   return `<div class="prog"><div class="bar" aria-hidden="true"><i style="width:${b.progress}%"></i></div><p><span>${t}</span><b>${b.progress}%</b></p></div>`;
 }
 // The "where are you now" fields, shared by the timer and Update progress
 function whereBox(b) {
-  const pct = b.pct ?? AUDIO.test(b.source);
-  return `<div class="two seg" role="group" aria-label="Count by"><button type="button" data-u="page" aria-pressed="${!pct}">Pages</button><button type="button" data-u="pct" aria-pressed="${pct}">Percent</button></div>
+  const au = AUDIO.test(b.source), pct = b.pct ?? false, at = curPos(b);
+  return `<div class="two seg" role="group" aria-label="Count by"><button type="button" data-u="page" aria-pressed="${!pct}">${au ? 'Time' : 'Pages'}</button><button type="button" data-u="pct" aria-pressed="${pct}">Percent</button></div>
   <div class="two" id="w-pages"><label>Page you’re on<input id="w-page" inputmode="numeric" maxlength="5" autocomplete="off" placeholder="${curPage(b)}"></label><label>Pages in the book<input id="w-total" inputmode="numeric" maxlength="5" autocomplete="off" value="${b.pages || ''}" placeholder="Not set"></label></div>
+  <div class="two" id="w-times"><fieldset><legend>Where you are</legend><input id="w-h" inputmode="numeric" maxlength="3" aria-label="Hours in" placeholder="${Math.floor(at / 60)}"><span>h</span><input id="w-m" inputmode="numeric" maxlength="2" aria-label="Minutes in" placeholder="${at % 60}"><span>m</span></fieldset><fieldset><legend>Full length</legend><input id="w-lh" inputmode="numeric" maxlength="3" aria-label="Length, hours" value="${b.len ? Math.floor(b.len / 60) : ''}"><span>h</span><input id="w-lm" inputmode="numeric" maxlength="2" aria-label="Length, minutes" value="${b.len ? b.len % 60 : ''}"><span>m</span></fieldset></div>
   <label id="w-pcts"><span>Percent done</span><input id="w-pct" type="range" min="0" max="100" value="${b.progress}"></label>
-  <label id="w-readl">Pages you read<input id="w-read" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="0"></label>
+  <label id="w-readl">${au ? 'Minutes you just listened' : 'Pages you read'}<input id="w-read" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="0"></label>
   <div id="w-out" aria-live="polite"></div>`;
 }
 function wireWhere(b) {
-  const n = id => { const v = parseInt($(id).value); return v >= 0 ? v : null; }, was = curPage(b);
-  let pct = b.pct ?? AUDIO.test(b.source), typed = false; // typed: "pages you read" was filled in by hand
+  const n = id => { const v = parseInt($(id).value); return v >= 0 ? v : null; }, was = curPage(b), au = AUDIO.test(b.source), at = curPos(b);
+  let pct = b.pct ?? false, typed = false; // typed: "pages you read" was filled in by hand
   const now = () => {
+    if (au) {
+      const len = n('w-lh') == null && n('w-lm') == null ? 0 : (n('w-lh') || 0) * 60 + (n('w-lm') || 0), said = n('w-h') != null || n('w-m') != null; let pos, progress;
+      if (pct) { progress = +$('w-pct').value; pos = progress === b.progress ? at : Math.round(progress * len / 100); } else { pos = said ? (n('w-h') || 0) * 60 + (n('w-m') || 0) : at; if (len) pos = Math.min(pos, len); progress = !len || (pos === at && len === b.len) ? b.progress : pctOf(pos, len); }
+      return { patch: { pos, len, progress, pct }, read: 0, heard: typed ? n('w-read') || 0 : pos - at };
+    }
     const pages = n('w-total') ?? b.pages; let page, progress;
     if (pct) { progress = +$('w-pct').value; page = progress === b.progress ? was : Math.round(progress * pages / 100); }
     else { page = n('w-page') ?? (typed ? was + (n('w-read') || 0) : was); if (pages) page = Math.min(page, pages); progress = !pages || (page === was && pages === b.pages) ? b.progress : pctOf(page, pages); }
     return { patch: { page, pages, progress, pct }, read: typed ? n('w-read') || 0 : page - was };
   };
   const show = () => {
-    const w = now(); $('w-pages').hidden = pct; $('w-pcts').hidden = !pct; $('w-readl').hidden = AUDIO.test(b.source) || (pct && !w.patch.pages);
-    if (!typed) $('w-read').value = w.read > 0 ? w.read : ''; $('w-out').innerHTML = progLine({ ...b, ...w.patch });
+    const w = now(); $('w-pages').hidden = pct || au; $('w-times').hidden = pct || !au; $('w-pcts').hidden = !pct; $('w-readl').hidden = au ? pct && !w.patch.len : pct && !w.patch.pages; const got = au ? w.heard : w.read;
+    if (!typed) $('w-read').value = got > 0 ? got : ''; $('w-out').innerHTML = progLine({ ...b, ...w.patch });
     $('sb').querySelectorAll('[data-u]').forEach(x => x.setAttribute('aria-pressed', (x.dataset.u === 'pct') === pct));
   };
   $('sb').querySelectorAll('[data-u]').forEach(x => x.onclick = () => { pct = x.dataset.u === 'pct'; show(); });
-  $('w-page').oninput = $('w-total').oninput = $('w-pct').oninput = show; $('w-read').oninput = () => { typed = $('w-read').value.trim() !== ''; show(); };
+  $('w-h').oninput = $('w-m').oninput = $('w-lh').oninput = $('w-lm').oninput = $('w-page').oninput = $('w-total').oninput = $('w-pct').oninput = show; $('w-read').oninput = () => { typed = $('w-read').value.trim() !== ''; show(); };
   show(); return now;
 }
 function saveWhere(id, w) {
   D.daily[today()] = Math.max(0, (D.daily[today()] || 0) + w.read); if (!D.daily[today()]) delete D.daily[today()];
+  if (w.heard) { D.heard[today()] = Math.max(0, (D.heard[today()] || 0) + w.heard); if (!D.heard[today()]) delete D.heard[today()]; }
   markDay(); save(id, w.patch);
   if (w.patch.progress >= 100) { save(id, { status: 'finished' }); return openBook(id); }
   if (cur === id) fill();
-  const n = streaks().now, p = D.daily[today()]; toast('Saved.' + (p ? ' ' + plural(p, 'page') + ' today.' : '') + (n > 1 ? ' ' + n + ' days in a row.' : ''));
+  const n = streaks().now, p = D.daily[today()], h = D.heard[today()]; toast('Saved.' + (w.heard && h ? ' ' + hm(h) + ' of listening today.' : p ? ' ' + plural(p, 'page') + ' today.' : '') + (n > 1 ? ' ' + n + ' days in a row.' : ''));
 }
 function logSheet(id) {
   const b = D.books[id];
@@ -103,13 +112,13 @@ function nowBooks() {
   sheet(`<div class="step"><h2>Books on your Now page</h2><p class="soft">Every book marked Reading is listed here. Turning one off keeps it in your library.</p>${readingNow().map(x => pickRow(x, `<button role="switch" aria-checked="${!x[1].hide}" aria-label="Show ${esc(x[1].title)}" data-shownow="${esc(x[0])}"></button>`)).join('')}<div class="row"><button class="go" data-do="close">Done</button></div></div>`);
 }
 function nowMore(id) {
-  sheet(`<div class="step" style="min-height:0"><h2>${esc(D.books[id].title)}</h2><button class="big" data-offnow="${esc(id)}">Take off this page</button><p class="soft small">It stays in your library, still marked Reading.</p><button class="big" data-stopbook="${esc(id)}">Did not finish</button><button class="link" data-do="close">Cancel</button></div>`);
+  sheet(`<div class="step" style="min-height:0"><h2>${esc(D.books[id].title)}</h2><button class="big" data-noteon="${esc(id)}">Add a private note</button><button class="big" data-offnow="${esc(id)}">Take off this page</button><p class="soft small">It stays in your library, still marked Reading.</p><button class="big" data-stopbook="${esc(id)}">Did not finish</button><button class="link" data-do="close">Cancel</button></div>`);
 }
 function stopBook(id) { save(id, { status: 'stopped' }); openBook(id); toast('Moved to Did not finish.'); }
 
 function streakBlock() {
   const { now, best } = streaks(), t = today(), week = [...Array(7)].map((_, i) => shift(t, i - 6)), read = D.days.includes(t);
-  return `<section class="block"><h2>${now ? now + (now === 1 ? ' day' : ' days in a row') : 'Reading streak'}</h2><div class="panel"><div class="week">${week.map(d => `<div><i class="${D.days.includes(d) ? 'r' : ''}"></i>${noon(d).toLocaleDateString('en-US', { weekday: 'narrow' })}</div>`).join('')}</div><p class="soft" style="margin-top:12px">${read ? (D.daily[t] ? plural(D.daily[t], 'page') + ' today.' : 'Today counts.') : now ? 'Read today to keep it going.' : 'Update your progress or time a session to start one.'}${best > now ? ' Your best is ' + best + ' days.' : ''}</p></div></section>`;
+  return `<section class="block"><h2>${now ? now + (now === 1 ? ' day' : ' days in a row') : 'Reading streak'}</h2><div class="panel">${aimBlock()}<div class="week">${week.map(d => `<div><i class="${D.days.includes(d) ? 'r' : ''}"></i>${noon(d).toLocaleDateString('en-US', { weekday: 'narrow' })}</div>`).join('')}</div><p class="soft" style="margin-top:12px">${read ? (D.daily[t] ? plural(D.daily[t], 'page') + ' today.' : 'Today counts.') : now ? 'Read today to keep it going.' : 'Update your progress or time a session to start one.'}${best > now ? ' Your best is ' + best + ' days.' : ''}</p></div></section>`;
 }
 
 /* ---------- Release countdowns ---------- */
@@ -211,26 +220,26 @@ function text(x, s, l, y, w, size, max, font, weight = 400) { // wraps, and ends
 function paintStars(x, v, cx, y, r) {
   for (let n = 0; n < 5; n++) {
     const p = new Path2D(), sx = cx + (n - 2) * r * 2.3; for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, q = k % 2 ? r * .42 : r; p[k ? 'lineTo' : 'moveTo'](sx + Math.cos(a) * q, y + Math.sin(a) * q); } p.closePath();
-    x.fillStyle = '#2a6b57'; x.fill(p); x.save(); x.clip(p); x.fillStyle = '#ffd27a'; x.fillRect(sx - r, y - r, 2 * r * Math.min(1, Math.max(0, v - n)), 2 * r); x.restore();
+    x.fillStyle = hue('off'); x.fill(p); x.save(); x.clip(p); x.fillStyle = hue('star'); x.fillRect(sx - r, y - r, 2 * r * Math.min(1, Math.max(0, v - n)), 2 * r); x.restore();
   }
 }
 function paintPeppers(x, v, cx, y) {
   const body = new Path2D('M8 8c-3 4-3 9 2 12 5-1 9-6 8-13-3-2-7-2-10 1z'), stem = new Path2D('M14 6c0-2 1-3 3-3');
-  for (let n = 0; n < v; n++) { x.save(); x.translate(cx + (n - (v - 1) / 2) * 62 - 30, y - 30); x.scale(2.5, 2.5); x.fillStyle = '#ff8468'; x.fill(body); x.strokeStyle = '#4fd6a0'; x.lineWidth = 2; x.lineCap = 'round'; x.stroke(stem); x.restore(); }
+  for (let n = 0; n < v; n++) { x.save(); x.translate(cx + (n - (v - 1) / 2) * 62 - 30, y - 30); x.scale(2.5, 2.5); x.fillStyle = hue('hot'); x.fill(body); x.strokeStyle = hue('mint'); x.lineWidth = 2; x.lineCap = 'round'; x.stroke(stem); x.restore(); }
 }
 async function newCard() {
   await Promise.all([document.fonts.load('40px Gloock'), document.fonts.load('600 40px Instrument')]);
   const c = document.createElement('canvas'); c.width = 1080; c.height = 1920; const x = c.getContext('2d');
-  x.fillStyle = '#07382b'; x.fillRect(0, 0, 1080, 1920); x.fillStyle = '#042a20'; x.beginPath(); x.ellipse(540, 2240, 1250, 900, 0, 0, 7); x.fill(); x.textAlign = 'center'; return [c, x];
+  x.fillStyle = hue('bg'); x.fillRect(0, 0, 1080, 1920); x.fillStyle = hue('deep'); x.beginPath(); x.ellipse(540, 2240, 1250, 900, 0, 0, 7); x.fill(); x.textAlign = 'center'; return [c, x];
 }
-const foot = x => { x.textAlign = 'center'; x.fillStyle = '#a9cdbd'; x.font = '34px Gloock, serif'; x.fillText('Verso', 540, 1850); };
+const foot = x => { x.textAlign = 'center'; x.fillStyle = hue('soft'); x.font = '34px Gloock, serif'; x.fillText('Verso', 540, 1850); };
 async function bookCard(b, o) {
   const [c, x] = await newCard(), i = await coverImage(b), rv = o.review && b.review, H = rv ? 700 : 880;
   paintCover(x, i, b, 540, 170, rv ? 520 : 640, H); let y = 170 + H + 120; x.textAlign = 'center';
-  x.fillStyle = '#f3f6ee'; y = text(x, b.title, 540, y, 920, 74, 2, 'Gloock'); x.fillStyle = '#a9cdbd'; y = text(x, b.author, 540, y + 4, 900, 40, 1, 'Instrument', 500);
-  if (rated(b)) { paintStars(x, b.rating, 540, y + 50, 40); x.fillStyle = '#f3f6ee'; x.font = '64px Gloock, serif'; x.fillText(b.rating, 540, y + 165); y += 200; }
+  x.fillStyle = hue('ink'); y = text(x, b.title, 540, y, 920, 74, 2, 'Gloock'); x.fillStyle = hue('soft'); y = text(x, b.author, 540, y + 4, 900, 40, 1, 'Instrument', 500);
+  if (rated(b)) { paintStars(x, b.rating, 540, y + 50, 40); x.fillStyle = hue('ink'); x.font = '64px Gloock, serif'; x.fillText(b.rating, 540, y + 165); y += 200; }
   if (o.spice && b.spice) { paintPeppers(x, b.spice, 540, y + 24); y += 80; }
-  if (rv) { x.fillStyle = '#f3f6ee'; text(x, b.review.replace(/\s+/g, ' '), 540, y + 46, 860, 40, Math.max(2, Math.min(7, Math.floor((1770 - y) / 49))), 'Instrument'); }
+  if (rv) { x.fillStyle = hue('ink'); text(x, b.review.replace(/\s+/g, ' '), 540, y + 46, 860, 40, Math.max(2, Math.min(7, Math.floor((1770 - y) / 49))), 'Instrument'); }
   foot(x); return c;
 }
 // Months are written like 2026-12, so the year card can draw them too
@@ -245,15 +254,15 @@ function monthSheet() {
 async function yearCard(y) {
   const mo = String(y).length > 4;
   const [c, x] = await newCard(), F = finishes(y), U = [...new Map(F.map(f => [f.id, f.b])).values()], R = U.filter(rated).sort((a, b) => b.rating - a.rating), pages = F.reduce((a, f) => a + f.b.pages, 0);
-  x.fillStyle = '#a9cdbd'; x.font = '52px Gloock, serif'; x.fillText('My ' + (mo ? monthName(y) : y) + ' in books', 540, 190);
-  x.fillStyle = '#f3f6ee'; x.font = '300px Gloock, serif'; x.fillText(F.length, 540, 470); x.font = '600 46px Instrument, sans-serif'; x.fillText(F.length === 1 ? 'book finished' : 'books finished', 540, 550);
+  x.fillStyle = hue('soft'); x.font = '52px Gloock, serif'; x.fillText('My ' + (mo ? monthName(y) : y) + ' in books', 540, 190);
+  x.fillStyle = hue('ink'); x.font = '300px Gloock, serif'; x.fillText(F.length, 540, 470); x.font = '600 46px Instrument, sans-serif'; x.fillText(F.length === 1 ? 'book finished' : 'books finished', 540, 550);
   const top = (R.length ? R : U).slice(0, 3), pics = await Promise.all(top.map(coverImage)), w = 270, gap = 40, L = 540 - (top.length - 1) * (w + gap) / 2;
   top.forEach((b, n) => { paintCover(x, pics[n], b, L + n * (w + gap), 660, w, 405); if (rated(b)) paintStars(x, b.rating, L + n * (w + gap), 1118, 19); });
   const au = {}; U.forEach(b => b.author && (au[b.author] = (au[b.author] || 0) + 1)); const fav = Object.entries(au).sort((a, b) => b[1] - a[1])[0], mins = D.log.filter(l => l.d.startsWith(String(y))).reduce((a, l) => a + l.m, 0);
   const logged = mo ? Object.entries(D.daily).reduce((a, [d, n]) => a + (d.startsWith(y) ? n : 0), 0) : 0, pg = logged || pages, days = mo ? D.days.filter(d => d.startsWith(y)).length : 0;
   const facts = [pg && [pg.toLocaleString(), 'pages'], days && [days, days === 1 ? 'day reading' : 'days reading'], R.length && [(R.reduce((a, b) => a + b.rating, 0) / R.length).toFixed(2), 'average stars'], !mo && mins >= 60 && [Math.round(mins / 60), 'hours timed']].filter(Boolean);
-  facts.forEach(([n, t], k) => { const fx = 540 + (k - (facts.length - 1) / 2) * 320; x.fillStyle = '#f3f6ee'; x.font = '84px Gloock, serif'; x.fillText(n, fx, 1330); x.fillStyle = '#a9cdbd'; x.font = '500 34px Instrument, sans-serif'; x.fillText(t, fx, 1384); });
-  if (fav && fav[1] > 1) { x.fillStyle = '#a9cdbd'; x.font = '500 38px Instrument, sans-serif'; x.fillText('Most read author', 540, 1530); x.fillStyle = '#f3f6ee'; text(x, fav[0], 540, 1610, 900, 68, 1, 'Gloock'); }
+  facts.forEach(([n, t], k) => { const fx = 540 + (k - (facts.length - 1) / 2) * 320; x.fillStyle = hue('ink'); x.font = '84px Gloock, serif'; x.fillText(n, fx, 1330); x.fillStyle = hue('soft'); x.font = '500 34px Instrument, sans-serif'; x.fillText(t, fx, 1384); });
+  if (fav && fav[1] > 1) { x.fillStyle = hue('soft'); x.font = '500 38px Instrument, sans-serif'; x.fillText('Most read author', 540, 1530); x.fillStyle = hue('ink'); text(x, fav[0], 540, 1610, 900, 68, 1, 'Gloock'); }
   foot(x); return c;
 }
 // A short caption that fits in a post on X
@@ -264,14 +273,14 @@ function caption(b, y) {
 }
 let shareOpts = { review: false, spice: true };
 async function shareSheet(kind, id) {
-  const b = kind === 'book' && D.books[id], can = b && [b.review && ['review', 'My review'], b.spice && ['spice', 'Spice']].filter(Boolean);
+  const qb = kind === 'quote' && D.books[id.id], qq = qb && qb.quotes[id.i], b = kind === 'book' && D.books[id], can = b && [b.review && ['review', 'My review'], b.spice && ['spice', 'Spice']].filter(Boolean);
   const html = img => `<div class="bh" style="grid-template-columns:minmax(0,1fr) auto"><h2>Share</h2><button data-do="close">Close</button></div><div class="card">${img}</div>${can?.length ? `<div class="row chips" style="justify-content:center">${can.map(([k, t]) => `<button data-opt="${k}" aria-pressed="${shareOpts[k]}">${t}</button>`).join('')}</div>` : ''}<button class="go big" id="sh" disabled>Share the image</button><p class="soft small">Opens your phone’s share menu. Pick Instagram, Snapchat, Facebook, Messages or any app you have.</p><div class="row"><button id="shx">Post on X</button><button id="shc">Copy a caption</button></div>`;
   shareFile = null; sheet(html('<p class="soft">Making your image…</p>'));
   const wire = () => $('sb').querySelectorAll('[data-opt]').forEach(o => o.onclick = () => { shareOpts[o.dataset.opt] = !shareOpts[o.dataset.opt]; shareSheet(kind, id); }); wire();
-  const c = b ? await bookCard(b, { ...shareOpts }) : await yearCard(id), blob = await new Promise(r => c.toBlob(r, 'image/png')); if (!$('sheet').open || !$('sh')) return;
-  const words = caption(b, id); $('shc').onclick = () => navigator.clipboard.writeText(words).then(() => toast('Caption copied. Paste it into your post.'), () => toast('Copying didn’t work. Try again.'));
+  const c = qb ? await quoteCard(qb, qq) : b ? await bookCard(b, { ...shareOpts }) : await yearCard(id), blob = await new Promise(r => c.toBlob(r, 'image/png')); if (!$('sheet').open || !$('sh')) return;
+  const words = qb ? `“${qq.length > 200 ? qq.slice(0, 199) + '…' : qq}”\n\n${qb.title}${qb.author ? ' by ' + qb.author : ''}` : caption(b, id); $('shc').onclick = () => navigator.clipboard.writeText(words).then(() => toast('Caption copied. Paste it into your post.'), () => toast('Copying didn’t work. Try again.'));
   $('shx').onclick = () => { const a = document.createElement('a'); a.href = 'https://x.com/intent/post?text=' + encodeURIComponent(words); a.target = '_blank'; a.rel = 'noopener'; a.click(); };
-  shareFile = new File([blob], b ? 'book.png' : kind === 'month' ? 'my-month-in-books.png' : 'my-year-in-books.png', { type: 'image/png' }); const u = URL.createObjectURL(blob);
+  shareFile = new File([blob], qb ? 'quote.png' : b ? 'book.png' : kind === 'month' ? 'my-month-in-books.png' : 'my-year-in-books.png', { type: 'image/png' }); const u = URL.createObjectURL(blob);
   $('sb').querySelector('.card').innerHTML = `<img src="${u}" alt="Preview of your share image">`; const btn = $('sh'); btn.disabled = false;
   btn.onclick = async () => {
     if (navigator.canShare?.({ files: [shareFile] })) { try { await navigator.share({ files: [shareFile] }); } catch (e) { if (e.name !== 'AbortError') toast('Sharing didn’t work. Press and hold the image to save it.'); } }

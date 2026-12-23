@@ -17,6 +17,7 @@
 <link rel="manifest" id="mf-link" href="manifest.webmanifest">
 <!-- Android needs a fixed start address to install. iPhone keeps the link it was opened with, so names carry over. -->
 <script>if (/Android/i.test(navigator.userAgent)) document.getElementById("mf-link").href = "manifest-android.webmanifest";</script>
+<script>try { document.documentElement.dataset.theme = localStorage.getItem("verso-theme") || ""; } catch (e) { }</script>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -29,7 +30,7 @@
 
   <!-- LIBRARY -->
   <section id="v-library" class="view" hidden>
-    <header><h1>Library</h1></header>
+    <header><h1>Library</h1><button id="selb">Select</button></header>
     <div class="scroll" id="tabs" role="group" aria-label="Filter by status"></div>
     <div id="tools" class="row"><input id="flt" type="search" placeholder="Title, author, tag" aria-label="Filter your books" autocomplete="off"><select id="src" aria-label="Filter by source"></select><select id="sort" aria-label="Sort"><option value="recent">Latest</option><option value="rating">Top rated</option><option value="title">Title</option><option value="author">Author</option></select></div>
     <div id="list"></div>
@@ -66,6 +67,7 @@
   </section>
 </main>
 
+<div id="selbar" hidden></div>
 <nav id="nav" aria-label="Main">
   <button data-v="home"><svg viewBox="0 0 24 24"><path d="M12 6c-2-1.6-5-2-8-1.600v13c3-.4 6 0 8 1.600 2-1.600 5-2 8-1.600v-13c-3-.4-6 0-8 1.600zM12 6v13"/></svg>Now</button>
   <button data-v="library"><svg viewBox="0 0 24 24"><path d="M5 4v16M9 4v16M13 4v16M16.500 4.600l4 15"/></svg>Library</button>
@@ -78,19 +80,21 @@
 <dialog id="dlg" aria-labelledby="dt"><div class="in">
   <div class="bh"><div id="dc"></div><div><h2 id="dt"></h2><p class="soft" id="da"></p></div><button id="dx" class="go">Done</button></div>
   <div id="pl"></div>
-  <div id="buy"></div>
+  <div id="buy" class="row"></div>
   <div class="panel mid">
     <div class="slide"><div class="st" id="rs" aria-hidden="true"><span>★</span><span>★</span><span>★</span><span>★</span><span>★</span></div><input id="rr" type="range" min="0" max="5" step="0.25" aria-label="Your rating, 0 to 5 stars"></div>
     <div class="row mid2"><button id="rm" aria-label="Quarter star less">− ¼</button><span id="rn"></span><button id="rp" aria-label="Quarter star more">+ ¼</button></div>
     <button class="link" id="rc">Clear rating</button>
   </div>
   <label>Your review<textarea id="rv" rows="4" maxlength="8000" placeholder="What did you think?"></textarea></label>
+  <details id="rnt"></details>
   <div id="soc"></div>
   <div class="two"><label>Status<select id="ds"></select></label><label>Where you have it<select id="dw"></select></label></div>
   <label id="ol" hidden>Name of the app or place<input id="ow" maxlength="40" autocomplete="off"></label>
   <label id="dnl">Why you stopped<input id="dn" maxlength="300" placeholder="Not for me, bad timing, slow start"></label>
   <div><h3>Spice</h3><div class="row" id="sp" role="group" aria-label="Spice, 0 to 5"></div></div>
   <div><h3>Tags</h3><div class="row chips" id="tg"></div><form id="tf" class="row"><input id="tn" maxlength="30" placeholder="Add your own tag" aria-label="Add your own tag" autocomplete="off"><button>Add</button></form></div>
+  <div><h3>Shelves</h3><div class="row chips" id="shv"></div><form id="shaf" class="row"><input id="shan" maxlength="30" placeholder="New shelf" aria-label="New shelf" autocomplete="off"><button>Add</button></form></div>
   <div><h3>Favorite quotes</h3><div id="qt"></div><form id="qf"><textarea id="qn" rows="2" maxlength="1500" placeholder="A line you want to keep" aria-label="New quote"></textarea><button>Save quote</button></form></div>
   <div class="two"><label>Started<input id="d1" type="date"></label><label>Finished<input id="d2" type="date"></label></div>
   <div id="rr2"></div>
@@ -114,6 +118,9 @@
 <script src="circle.js"></script>
 <script src="club.js"></script>
 <script src="recs.js"></script>
+<script src="start.js"></script>
+<script src="shelf.js"></script>
+<script src="wheel.js"></script>
 <script src="bell.js"></script>
 </body>
 </html>
