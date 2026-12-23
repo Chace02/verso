@@ -132,7 +132,7 @@ function drawReaders() {
   if (!me) return el.querySelector('#uf') ? null : nameForm(el);
   for (const b of $('rtabs').children) b.setAttribute('aria-pressed', b.dataset.rt === P.tab);
   if (drawReaders.was !== P.tab && !P.page) { drawReaders.was = P.tab; $('rtabs').querySelector('[aria-pressed=true]')?.scrollIntoView({ inline: 'center', block: 'nearest' }); }
-  if (document.activeElement?.closest?.('#readers') && /INPUT|TEXTAREA/.test(document.activeElement.tagName)) return; // someone is typing
+  if (!el.querySelector('#af,#uf') && document.activeElement?.closest?.('#readers') && /INPUT|TEXTAREA/.test(document.activeElement.tagName)) return; // someone is typing. The sign-in form doesn't count: pressing Enter leaves the cursor in it
   if (!P.follows) { loadPeople(); el.innerHTML = '<p class="soft">Loading…</p>'; return; }
   if (P.link) setTimeout(useLink); loadLikes(); dots();
   const top = verified() ? '' : `<div class="nudge"><p>Confirm your email to post and follow. We sent a link to ${esc(user.email)}. Check spam if you don’t see it.</p><div class="row"><button class="go" data-do="checkmail">I’ve confirmed it</button><button data-do="sendmail">Send it again</button></div></div>`;
