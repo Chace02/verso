@@ -11,6 +11,7 @@ const plain = x => JSON.parse(JSON.stringify(x));
 
 test('splitTitle pulls out the series and number', () => {
   assert.deepEqual(plain(box.splitTitle('Fourth Wing (The Empyrean, #1)')), { title: 'Fourth Wing', series: 'The Empyrean', no: '1' });
+  for (const [x, y] of [["In Every Future, It's Us: Reese's Book Club", "In Every Future, It's Us"], ['State of Mind, A First Family Novel', 'State of Mind'], ['The French Illusion: A Novel', 'The French Illusion'], ['Split Second: Thirty-Two Switcheroo', 'Split Second: Thirty-Two Switcheroo'], ['The Jane Austen Book Club', 'The Jane Austen Book Club'], ['The Graphic Novel', 'The Graphic Novel'], ['A Novel', 'A Novel']]) assert.equal(box.splitTitle(x).title, y);
   assert.deepEqual(plain(box.splitTitle('Circe (Unabridged)')), { title: 'Circe', series: '', no: '' });
 });
 test('the same book from two catalogs gets one key', () => {
