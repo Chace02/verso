@@ -99,7 +99,8 @@ firebase deploy --only hosting --project your-project
 | `move.js` | Walks people from the old web address to the new one without losing books |
 | `site/` | The website's front page and the script that builds the site |
 | `sw.js` | Offline copy and calendar files |
-| `tests/` | Tests for the search logic and the privacy rules |
+| `tests/` | Tests for the search logic, each release and the privacy rules |
+| `.github/` | Runs the tests on every change, then publishes the site |
 
 ## Known limits
 

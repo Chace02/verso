@@ -2,7 +2,7 @@
    Firebase is loaded only when someone signs in or opens the Readers tab.
    These settings are public by design. firestore.rules is what protects the data. */
 const FIREBASE = { apiKey: 'AIzaSyD1tGXCtAuqG_N9H7n_fgVY2JLQtKwzw0w', authDomain: 'verso-reading.firebaseapp.com', projectId: 'verso-reading', appId: '1:30245249010:web:ab30fdf10f6314caa4d56b' };
-const CONTACT = 'hidden@example.com', LOCAL = location.hostname === '127.0.0.1';
+const LOCAL = location.hostname === '127.0.0.1';
 let F = null, auth, db, user = null, me = null, booting = null, authReady = null;
 const P = { tab: 'feed', page: null, follows: null, requests: [], followers: [], blocks: null, feed: null, recent: null, match: null, same: null, likes: null, act: null, groups: null, lists: null, picks: null, fb: null, fvotes: null, admin: null, newF: false, gnotes: null, myfb: null, reports: null, allfb: null, ups: null, link: null, fresh: 0, msg: '', mode: 'up' };
 
@@ -89,7 +89,8 @@ function queueReview(id, b, old) {
 }
 async function sendReviews() {
   if (!me || !verified()) return;
-  for (const [k, id] of Object.entries(D.outbox)) {
+  let snag = null;
+  for (const [k, id] of Object.entries(D.outbox)) try {
     const b = D.books[id], r = ref('reviews', user.uid + '_' + k);
     const q = b?.shared && b.quotes.includes(b.pubq) ? b.pubq : '', qno = q && await wordCheck(q); if (qno) { D.books[id].pubq = ''; toast('Your quote from ' + b.title + ' wasn’t posted. ' + qno); }
     const no = b?.shared && await wordCheck(b.review); if (no) { delete D.outbox[k]; toast('Your review of ' + b.title + ' wasn’t updated on Between Pages. ' + no); continue; }
@@ -97,7 +98,8 @@ async function sendReviews() {
     else { await purgeReview(r.id); await F.deleteDoc(r); }
     if (D.outbox[k] === id) delete D.outbox[k];
     P.feed = P.recent = null;
-  }
+  } catch (e) { if (!/permission-denied|invalid-argument/.test(e.code)) throw e; snag ||= e; } // one refused review shouldn't hold up the rest
+  if (snag) throw snag;
 }
 // One short quote can go along with a review
 function quotePick(b) {
@@ -134,6 +136,11 @@ function reviewCard(r, showBook = true) {
   ${words ? r.spoiler && !mine ? `<div hidden>${words}</div><button data-reveal>Show spoiler</button>` : words : ''}${showBook && !mine && !same(b) ? '<div><button data-wantit>Want it</button></div>' : ''}</div></div>${reviewFoot(r)}</article>`;
 }
 const cards = (L, none, book) => L ? L.filter(okReview).length ? L.filter(okReview).map(r => reviewCard(r, book)).join('') : `<p class="soft">${none}</p>` : '<p class="soft">Loading…</p>';
+// In a mixed list, someone who posts a lot at once shows three reviews and a way to see the rest
+function mixed(L, none) {
+  if (!L) return cards(L, none); const ok = L.filter(okReview), n = {}; for (const r of ok) n[r.uid] = (n[r.uid] || 0) + 1; const at = {};
+  return ok.map(r => { const i = at[r.uid] = (at[r.uid] || 0) + 1; return i > 3 ? '' : reviewCard(r) + (i === 3 && n[r.uid] > 3 ? `<div data-uid="${esc(r.uid)}" data-user="${esc(r.user)}" style="margin:16px 0"><button class="big" data-person>More from @${esc(r.user)}</button></div>` : ''); }).join('') || cards([], none);
+}
 const personRow = (uid, name, extra = '') => `<div class="person" data-uid="${esc(uid)}" data-user="${esc(name)}"><button class="link" data-person>${face(name)}@${esc(name)}</button><span class="row">${extra}</span></div>`;
 
 function drawReaders() {
@@ -153,7 +160,7 @@ function drawReaders() {
   else if (P.tab === 'together') el.innerHTML = top + togetherTab();
   else if (P.tab === 'feed') {
     if (!P.feed) loadFeed();
-    el.innerHTML = top + (P.requests.length ? `<section class="block"><h2>Follow requests</h2>${P.requests.map(r => personRow(r.from, r.fromUser, `<button class="go" data-ok="${esc(r.id)}">Approve</button><button data-no="${esc(r.id)}">Decline</button>`)).join('')}</section>` : '') + `<section class="block">${P.follows.size ? cards(P.feed, 'Nothing from the people you follow yet.') : '<div class="panel empty"><h2>Follow a few readers</h2><p class="soft">Their reviews show up here.</p><div class="row"><button class="go" data-rt="discover">Find readers</button><button data-do="invite">Invite a friend</button></div></div>'}</section>`;
+    el.innerHTML = top + (P.requests.length ? `<section class="block"><h2>Follow requests</h2>${P.requests.map(r => personRow(r.from, r.fromUser, `<button class="go" data-ok="${esc(r.id)}">Approve</button><button data-no="${esc(r.id)}">Decline</button>`)).join('')}</section>` : '') + `<section class="block">${P.follows.size ? mixed(P.feed, 'Nothing from the people you follow yet.') : '<div class="panel empty"><h2>Follow a few readers</h2><p class="soft">Their reviews show up here.</p><div class="row"><button class="go" data-rt="discover">Find readers</button><button data-do="invite">Invite a friend</button></div></div>'}</section>`;
   } else if (P.tab === 'discover') {
     if (!P.recent) loadRecent(); if (!P.match) loadMatches();
     const twins = P.same?.filter(r => okReview(r) && !P.follows.has(r.uid)).slice(0, 12), shown = new Set(twins?.map(r => r.id));
@@ -162,7 +169,7 @@ function drawReaders() {
     <section class="block"><h2>Readers like you</h2>${!P.match ? '<p class="soft">Comparing ratings…</p>' : P.match.length ? P.match.map(m => personRow(m.uid, m.user, `<span class="soft small">${m.pct}% match on ${plural(m.n, 'book')}</span>${followBtn(m.uid)}`)).join('') : '<p class="soft">Rate more books, and people who rated the same ones will show up here as they join.</p>'}</section>
     ${picksBlock()}
     <section class="block"><h2>On books you’ve reviewed</h2><p class="soft small">From readers you don’t follow yet.</p>${cards(twins, 'Nothing yet. When someone new reviews a book you’ve rated or reviewed, it shows up here.')}</section>
-    <section class="block"><h2>Latest reviews</h2>${cards(P.recent?.filter(r => !shown.has(r.id)), 'No public reviews yet. Yours could be the first.')}</section>`;
+    <section class="block"><h2>Latest reviews</h2>${mixed(P.recent?.filter(r => !shown.has(r.id)), 'No public reviews yet. Yours could be the first.')}</section>`;
   } else {
     el.innerHTML = top + `<div class="prof">${face(me.username)}<div><h2>@${esc(me.username)}</h2><p class="soft">${me.private ? 'Private account' : 'Public account'}</p></div></div><form id="bf" class="in2"><label class="lab">About you<textarea id="bio" rows="2" maxlength="200" placeholder="What you like to read">${esc(me.bio)}</textarea></label><div><button>Save</button></div></form>
     <div style="margin-top:20px"><button class="go big" data-do="invite">Invite a friend</button><p class="soft small" style="margin-top:8px">Sends a link that opens your profile, ready to follow.</p></div>${signupsBlock()}${listsBlock()}
@@ -221,7 +228,7 @@ const loadFeed = () => once('feed', async () => {
   L.push(...(await Promise.all(pub.filter(u => !seen.has(u)).slice(0, 10).map(u => rows(of(u, false, 8)).catch(() => [])))).flat());
   return L.sort(byTime).slice(0, 60);
 });
-const loadRecent = () => once('recent', () => rows(F.query(col('reviews'), F.where('priv', '==', false), F.orderBy('at', 'desc'), F.limit(20))));
+const loadRecent = () => once('recent', () => rows(F.query(col('reviews'), F.where('priv', '==', false), F.orderBy('at', 'desc'), F.limit(40))));
 // People who rated the same books, scored by how close the ratings are
 const loadMatches = () => once('match', async () => {
   const mine = new Map(all().filter(([, b]) => rated(b) || b.review).sort((a, b) => b[1].touched - a[1].touched).map(([, b]) => [slug(b), b.rating])), keys = [...mine.keys()].slice(0, 60); P.same = []; if (!keys.length) return [];

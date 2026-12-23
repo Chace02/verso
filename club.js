@@ -111,7 +111,7 @@ function feedbackTab() {
   return (P.fbSent ? `<div class="panel empty" role="status"><h2>Your feedback has been noted!</h2><p class="soft">${P.fbSent === 'bug' ? 'Thanks for reporting it.' : 'It’s on the board below, where other readers can vote for it.'} You’ll get a notification if there’s an answer.</p><button data-fbmore>Send something else</button></div>` : `<form id="fbf" class="in2"><div class="two seg" role="group" aria-label="Type"><button type="button" data-fk="idea" aria-pressed="true">Idea</button><button type="button" data-fk="bug" aria-pressed="false">Report a bug</button></div><label class="lab"><span id="fbl">What should Between Pages do?</span><textarea id="fbt" rows="3" maxlength="1000"></textarea></label><p id="fbn" class="soft small">Ideas are public, so other readers can vote for them.</p><p id="fbe" role="alert"></p><div><button class="go">Send</button></div></form>`) + `
   ${bugs.length ? `<section class="block"><h2>${P.admin ? 'Bug reports' : 'Your bug reports'}</h2>${bugs.map(card).join('')}</section>` : ''}<section class="block"><h2>Ideas</h2>${ideas.map(card).join('') || '<p class="soft">No ideas yet. Yours could be the first.</p>'}</section>${P.admin ? `<section class="block"><h2>Banned accounts</h2>${(P.bans || []).map(b => `<div class="person"><span>@${esc(b.user || b.id)}</span><button data-unban="${esc(b.id)}">Unban</button></div>`).join('') || '<p class="soft">None.</p>'}</section>` : ''}`;
 }
-const deviceInfo = () => clip(`Version 29, ${installed ? 'installed app' : 'browser'}, ${innerWidth}x${innerHeight}, ${navigator.userAgent}`, 290);
+const deviceInfo = () => clip(`Version 30, ${installed ? 'installed app' : 'browser'}, ${innerWidth}x${innerHeight}, ${navigator.userAgent}`, 290);
 function answerSheet(x) {
   sheet(`<form id="fa" class="step" style="min-height:0">${sheetTop('Answer')}<p class="rt">${esc(x.text)}</p><label class="lab">Status<select id="fa1">${opts({ '': 'None', ...(x.kind === 'idea' ? FST : BST) }, x.status)}</select></label><label class="lab">Reply, if you want<textarea id="fa2" rows="3" maxlength="500">${esc(x.answer)}</textarea></label><div class="row"><button class="go">Save</button></div></form>`);
   $('fa').onsubmit = e => { e.preventDefault(); const status = $('fa1').value, answer = $('fa2').value.trim(); $('sheet').close(); act(async () => { await F.updateDoc(ref('feedback', x.id), { status, answer, answered: F.serverTimestamp() }); Object.assign(x, { status, answer }); }, 'Saved.'); };
@@ -123,7 +123,7 @@ async function voteIdea(x) {
 }
 function sendFeedback() {
   $('sheet').close(); if (user && me) { P.tab = 'feedback'; P.page = null; P.fb = null; return go('readers'); }
-  sheet(`<div class="step" style="min-height:0">${sheetTop('Send feedback')}<p>With a free account you can post ideas, vote on other people’s and report bugs right here.</p><button class="go big" data-do="readers">Set up an account</button><p class="soft">Or email <a style="color:inherit" href="mailto:${CONTACT}?subject=Between%20Pages%20feedback">${CONTACT}</a>.</p></div>`);
+  sheet(`<div class="step" style="min-height:0">${sheetTop('Send feedback')}<p>With a free account you can post ideas, vote on other people’s and report bugs right here.</p><button class="go big" data-do="readers">Set up an account</button></div>`);
 }
 
 /* ---------- Sign-ups, shown only to the app's owner. The rules refuse this to everyone else. ---------- */
