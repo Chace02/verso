@@ -1,6 +1,6 @@
 # Between Pages
 
-A private reading log that installs on your phone like an app. **[Try it live](https://chace02.github.io/verso/)**
+A private reading log for phones and computers. **[Try it live at betweenpages.web.app](https://betweenpages.web.app/)**
 
 Plain HTML, CSS and JavaScript. No ads, no tracking and no build step. Works fully without an account, and an optional free account adds online backup and a community of readers.
 
@@ -49,7 +49,7 @@ search ──► Open Library ──┐
 
 - **Two catalogs, one list.** Each has gaps: Open Library knows page counts and series order, and Apple Books covers more indie authors. Results are merged by title and author, then ranked by how well they match, allowing for typos.
 - **Private by default.** Without an account, books, ratings and reviews stay in the browser's storage on the phone. Only search terms, plus titles, authors and barcodes for lookups, go to the catalogs. Nothing is posted unless someone turns it on for that book.
-- **Rules enforced by the database, not the app.** Accounts run on Firebase. `firestore.rules` decides who can read and change what, so a modified app still can't read a private account. 227 checks try to break those rules, including impersonation, self-approved follows and reading someone else's library.
+- **Rules enforced by the database, not the app.** Accounts run on Firebase. `firestore.rules` decides who can read and change what, so a modified app still can't read a private account. 235 checks try to break those rules, including impersonation, self-approved follows and reading someone else's library.
 - **Nothing is trusted blindly.** Catalog results, imported files and backups are checked field by field, and text is escaped before it's shown.
 - **Works offline.** A service worker keeps a copy of the app. Search needs a connection.
 
@@ -57,6 +57,7 @@ search ──► Open Library ──┐
 
 - **iPhone:** open the link in Safari, tap Share, then Add to Home Screen. Open it from the new icon before adding books.
 - **Android:** open the link in Chrome and tap Install, or use the three-dot menu, then Add to Home screen.
+- **Mac or Windows:** open the link in Chrome or Edge and click the install icon in the address bar. Or just use it in a tab.
 
 ## Run it yourself
 
@@ -65,6 +66,14 @@ git clone https://github.com/Chace02/verso.git
 cd verso
 python3 -m http.server 8000   # then open http://localhost:8000
 node --test                   # runs the tests (needs Node 20 or newer)
+```
+
+## Publishing
+
+The site runs on Firebase Hosting: the front page at `/`, the app at `/app/`. `site/build.sh` puts both together.
+
+```bash
+firebase deploy --only hosting --project your-project
 ```
 
 ## Files
@@ -85,13 +94,15 @@ node --test                   # runs the tests (needs Node 20 or newer)
 | `wheel.js` | The reading wheel |
 | `firestore.rules` | Who can read and change what |
 | `firebase.js` | The parts of the Firebase SDK the app uses, bundled |
+| `move.js` | Walks people from the old web address to the new one without losing books |
+| `site/` | The website's front page and the script that builds the site |
 | `sw.js` | Offline copy and calendar files |
 | `tests/` | Tests for the search logic and the privacy rules |
 
 ## Known limits
 
-- The app was first called Verso, so the web address and some internal names still say so.
-- Without an account, books live on one phone, so switching phones means using a backup file.
+- The app was first called Verso, so this project's address and some internal names still say so.
+- Without an account, books live on one device, so switching means using a backup file.
 - Accounts run on Firebase's free plan. If the daily limit is reached, community features pause until it resets.
 - Some indie paperback barcodes aren't in either catalog.
 - Moods come from catalog genres, so they're sometimes off.

@@ -1,7 +1,7 @@
 /* move.js: Between Pages moved from chace02.github.io/verso to its own address.
    Phones keep books separately for each address, so this walks people across without losing any.
    MOVED is true only at the old address, and only once the new one is open. */
-const NEWHOME = 'https://betweenpages.web.app/', NEWOPEN = false;
+const NEWHOME = 'https://betweenpages.web.app/', NEWOPEN = true;
 const MOVED = NEWOPEN && (location.hostname === 'chace02.github.io' || window.TESTMOVE === true);
 
 // Someone new at the old address goes straight to the new one. Anyone with books here, or using the installed app, stays.
