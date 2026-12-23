@@ -24,7 +24,7 @@ async function wordCheck(text, personal) {
 const everyReview = (id, fn) => new Set([...(P.feed || []), ...(P.recent || []), ...(P.same || []), ...(P.page?.list || [])].filter(r => r.id === id)).forEach(fn);
 function reviewFoot(r) {
   const n = Math.max(0, +r.likes || 0), m = Math.max(0, +r.replies || 0), on = P.likes?.has(r.id);
-  return `<div class="foot">${r.uid === user.uid ? `<span class="act">${HEART}${n || ''}<span class="sr"> likes</span></span>` : `<button class="act${on ? ' on' : ''}" data-like aria-label="${on ? 'Unlike' : 'Like'}, ${plural(n, 'like')}">${HEART}${n || ''}</button>`}<button class="act" data-thread aria-label="${plural(m, 'reply').replace('replys', 'replies')}">${TALK}${m ? (m === 1 ? '1 reply' : m + ' replies') : 'Reply'}</button></div>`;
+  return `<div class="foot">${r.uid === user.uid ? `<span class="act">${HEART}${n || ''}<span class="sr"> likes</span></span>` : `<button class="act${on ? ' on' : ''}" data-like aria-label="${on ? 'Unlike' : 'Like'}, ${plural(n, 'like')}">${HEART}${n || ''}</button>`}<button class="act" data-thread>${TALK}${m ? (m === 1 ? '1 reply' : m + ' replies') : 'Reply'}</button></div>`;
 }
 const loadLikes = () => { if (P.likes || loadLikes.on) return; loadLikes.on = true; rows(F.query(col('likes'), F.where('uid', '==', user.uid), F.limit(500))).then(L => { P.likes = new Set(L.map(l => l.rid)); draw(); }, () => {}).finally(() => loadLikes.on = false); };
 const liking = new Set();

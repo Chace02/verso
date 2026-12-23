@@ -49,11 +49,11 @@ function rankRecs(found, L, B, nope = []) {
   return pick;
 }
 
-let recBusy = false, recFail = false;
+let recBusy = false, recFail = false, recAll = false;
 const recStale = () => { const n = all().filter(([, b]) => rated(b)).length; return !D.recs || Date.now() - D.recs.at > 7 * DAY || Math.abs(n - D.recs.n) >= 3; };
 async function makeRecs(force) {
   const L = loved(); if (recBusy || L.length < 3 || !navigator.onLine || (!force && (!recStale() || Date.now() - (D.recTry || 0) < 6 * 36e5))) return;
-  recBusy = true; recFail = false; D.recTry = Date.now(); draw(true);
+  recBusy = true; recFail = false; D.recTry = Date.now(); store(); draw(true);
   try {
     for (let i = 0; filling && i < 5; i++) await slow(2000); // let missing covers go first, but not forever
     // 1. What are the favorites about?
@@ -76,11 +76,12 @@ function recsBlock() {
   const n = loved().length, L = recList(); if (!all().length) return '';
   if (n < 3) return `<section class="block"><h2>Recommended for you</h2><p class="soft">Rate ${n ? plural(3 - n, 'more book') : 'three books'} 4 stars or higher and picks based on them show up here.</p></section>`;
   if (recStale()) setTimeout(makeRecs);
-  return `<section class="block"><h2>Recommended for you</h2><p class="soft small">${recBusy ? 'Looking through the catalog. This takes up to a minute.' : recFail && !L.length ? 'The catalog didn’t answer. Try again in a few minutes.' : 'Based on the books you rated highly.'}</p>${L.map((r, i) => `<div class="pickr li"><span>${coverPic(r, 1)}</span><div><b class="ti">${esc(r.title)}</b><p class="soft small">${esc(r.author)}</p><p class="small">${esc(r.why)}</p><p><button class="link small" data-recno="${i}">Not for me</button></p></div><button data-recadd="${i}">Want it</button></div>`).join('') || (recBusy || recFail ? '' : '<p class="soft">Nothing new right now. Rating more books helps.</p>')}${recBusy ? '' : '<div style="margin-top:14px"><button data-do="recsagain">Look again</button></div>'}</section>`;
+  return `<section class="block"><h2>Recommended for you</h2><p class="soft small">${recBusy ? 'Looking through the catalog. This takes up to a minute.' : recFail && !L.length ? 'The catalog didn’t answer. Try again in a few minutes.' : 'Based on the books you rated highly.'}</p>${(recAll ? L : L.slice(0, 4)).map((r, i) => `<div class="pickr li"><span>${coverPic(r, 1)}</span><div><b class="ti">${esc(r.title)}</b><p class="soft small">${esc(r.author)}</p><p class="small">${esc(r.why)}</p><p><button class="link small" data-recno="${i}">Not for me</button></p></div><button data-recadd="${i}">Want it</button></div>`).join('') || (recBusy || recFail ? '' : '<p class="soft">Nothing new right now. Rating more books helps.</p>')}${recBusy ? '' : `<div class="row" style="margin-top:14px">${!recAll && L.length > 4 ? `<button data-recall>Show all ${L.length}</button>` : ''}<button data-do="recsagain">Look again</button></div>`}</section>`;
 }
 // A row of covers on the Now page
 const recsStrip = () => { const L = recList().slice(0, 10); if (loved().length >= 3 && recStale()) setTimeout(makeRecs, 4000); return L.length ? `<section class="block"><h2>Recommended for you</h2><div class="strip" style="padding-bottom:12px">${L.map(r => `<button class="cover" data-do="seerecs" style="background:${tint(r.title)}" aria-label="${esc(r.title)}">${art(r)}</button>`).join('')}</div><button data-do="seerecs">See all</button></section>` : ''; };
 $('recs').onclick = e => {
+  if (e.target.closest('[data-recall]')) { recAll = true; draw(); return $('recs').querySelectorAll('.pickr button[data-recadd]')[4]?.focus({ preventScroll: true }); }
   const d = e.target.closest('button')?.dataset || {}, r = recList()[d.recadd ?? d.recno]; if (!r) return;
   if (d.recadd) { add(r, 'want'); toast('Added ' + r.title + '.'); }
   if (d.recno) { const k = bookKey(r); D.nope = [...D.nope, k].slice(-400); store(); draw(); toast('Won’t suggest it again.', 'Undo', () => { D.nope = D.nope.filter(x => x !== k); store(); draw(); }); }

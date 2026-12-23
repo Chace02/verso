@@ -10,7 +10,8 @@ function splitTitle(raw) {
   let t = String(raw || '').replace(/\((un)?abridged\)/ig, '').replace(/\s+/g, ' ').trim();
   const m = t.match(/^(.+?)\s*[:(]\s*([^:(]+?),?\s*(?:book|vol\.?|volume|#)\s*#?(\d+(?:\.\d+)?)\)?$/i);
   if (m) return { title: m[1].trim(), series: m[2].trim(), no: m[3] };
-  return { title: t.replace(/:\s*a novel$/i, '').trim(), series: '', no: '' };
+  // Drops the selling words stores add, like ": A Novel" or ": Reese's Book Club"
+  return { title: t.replace(/\s*[:(]\s*[^:(]*\b(book club|read with jenna)\b[^:(]*$/i, '').replace(/\s*[:,(]\s*an? ([^:,(]+ )?novel\)?$/i, '').trim() || t, series: '', no: '' };
 }
 
 // Turns a book's genres into the moods used by the picker

@@ -310,6 +310,8 @@ function deleteAccount() {
   };
 }
 const SOCIAL = {
+  toaccount: () => { P.mode = 'up'; $('readers').innerHTML = ''; go('readers'); },
+  noteok: () => { try { localStorage.setItem('verso-note', NOTE.id); } catch (e) { } draw(); },
   move: () => { mvStep = 0; moveSheet(); }, movenext: () => { mvStep++; moveSheet(); }, moveback: () => { mvStep--; moveSheet(); },
   movelater: () => { try { localStorage.setItem('verso-later', Date.now() + 3 * DAY); } catch (e) { } draw(); },
   moveaccount: () => { $('sheet').close(); go('readers'); toast('Make an account, then come back to Now and tap Move my books.'); },

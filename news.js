@@ -78,7 +78,7 @@ function newsBlock() {
 }
 function newsSheet(b) {
   const had = same(b), later = b.day > today();
-  sheet(`<div class="bh"><div>${coverPic(b, 1)}</div><div><h2>${esc(b.title)}</h2><p class="soft">${esc(b.author)}</p>${b.series ? `<p class="soft small">${esc(inSeries(b))}</p>` : ''}${b.day ? `<p class="soft small">${later ? 'Comes out' : 'Came out'} ${pretty(b.day, 1)}</p>` : ''}</div><button class="go" data-do="close">Done</button></div>
+  sheet(`<div class="bh"><div>${coverPic(b, 1)}</div><div><h2>${esc(b.title)}</h2><p class="soft">${esc(b.author)}</p>${b.series ? `<p class="soft small">${esc(inSeries(b))}</p>` : ''}${b.day ? `<p class="soft small">${b.day === today() ? 'Out today' : (later ? 'Comes out ' : 'Came out ') + pretty(b.day, 1)}</p>` : ''}</div><button class="go" data-do="close">Done</button></div>
   <div class="row" id="nwb">${had ? '<button class="go" data-k="open">Open it in my library</button>' : `<button class="go" data-k="want">Want it</button>${later ? '' : '<button data-k="owned">Own it</button><button data-k="reading">Reading</button><button data-k="finished">Finished</button>'}`}</div>
   ${later && !had ? '<p class="soft small">Adding it starts a countdown on your Now page.</p>' : ''}<div class="row">${user && me ? '<button data-k="readers">What readers here think</button>' : ''}${b.link ? `<a class="btn" href="${esc(b.link)}" target="_blank" rel="noopener">Read about it on Apple Books</a>` : ''}</div>`);
   $('sb').querySelectorAll('[data-k]').forEach(x => x.onclick = () => {

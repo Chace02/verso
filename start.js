@@ -34,7 +34,7 @@ function tour(n) {
     $('qf1').onsubmit = e => { e.preventDefault(); const q = $('qr').value.trim(); $('sheet').close(); if (!q) return go('home'); go('add'); $('q').value = q; $('ff').requestSubmit(); };
   };
 }
-const SOCIAL_seerecs = () => { hits = []; $('msg').textContent = ''; go('add'); $('q').blur(); $('recs').scrollIntoView(); };
+const SOCIAL_seerecs = () => { recAll = true; hits = []; $('msg').textContent = ''; go('add'); $('q').blur(); $('recs').scrollIntoView(); };
 
 /* ---------- Quote cards ---------- */
 async function quoteCard(b, q) {

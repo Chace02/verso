@@ -12,8 +12,20 @@ if (MOVED && !window.TESTMOVE) try {
 
 const laterMove = () => { try { return +localStorage.getItem('verso-later') > Date.now(); } catch (e) { return false; } };
 function movedCard() {
-  if (!MOVED || laterMove()) return '';
-  return `<div class="panel empty" style="margin-bottom:22px"><h2>Between Pages has a new home</h2><p>${all().length ? 'Your books are safe here. Moving them takes about two minutes.' : 'Everything new happens at the new address.'}</p><button class="go" data-do="move">${all().length ? 'Move my books' : 'Go there'}</button><button class="link" data-do="movelater">Not now</button></div>`;
+  if (!MOVED || laterMove()) return newsNote();
+  const n = all().length;
+  return `<div class="panel anno"><h2>Verso is now Between Pages!</h2><p>Same app, new name. ${n ? 'To get the new icon and future updates, move to the new app. It takes about two minutes, and your books come with you.' : 'It has a new address too.'}</p><div class="row"><button class="go" data-do="move">${n ? 'Move my books' : 'Go there'}</button><button class="link" data-do="movelater">Not now</button></div></div>`;
+}
+
+/* A small announcement at the top of the Now page. To post a new one, change these four lines.
+   It shows until someone taps Got it, or until the last day. */
+const NOTE = { id: 'name', until: '2027-02-28',
+  title: 'Verso is now Between Pages!',
+  text: 'Same app, new name. You’re already on the newest version, so there’s nothing to update.',
+  for: () => user && Date.parse(user.metadata?.creationTime) < Date.parse('2026-12-23T05:00:00Z') }; // only people who knew the old name
+function newsNote() {
+  let seen = ''; try { seen = localStorage.getItem('verso-note'); } catch (e) { }
+  return seen === NOTE.id || today() > NOTE.until || !NOTE.for() ? '' : `<div class="panel anno"><h2>${NOTE.title}</h2><p>${NOTE.text}</p><div class="row"><button data-do="noteok">Got it</button></div></div>`;
 }
 
 let mvStep = 0, mvFile = false;
