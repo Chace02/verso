@@ -312,6 +312,24 @@ function ownCover(done) {
   f.click();
 }
 
+// In January, the year that just ended (if any books were finished in it)
+const yearOver = () => { const t = today(), y = +t.slice(0, 4) - 1; return t.slice(5, 7) === '01' && finishes(y).length ? y : 0; };
+
+/* ---------- Books being read with no news for a week ---------- */
+const overdue = () => readingNow().filter(([, b]) => !b.hide && Date.now() - b.touched >= WEEK);
+function stillAll() { const L = overdue(), t = Date.now(); batch(() => L.forEach(([id, b], i) => D.books[id] = { ...b, touched: t - i })); toast('Noted.'); } // keeps their order
+function quietAll() {
+  const L = overdue().map(([id]) => id); let i = 0;
+  const next = () => { i++; while (i < L.length && D.books[L[i]]?.status !== 'reading') i++; i < L.length ? show() : ($('sheet').close(), toast('All caught up.')); };
+  const show = () => {
+    const id = L[i], b = D.books[id];
+    sheet(`<div class="bh"><div>${coverPic(b, 1)}</div><div><p class="soft small">${i + 1} of ${L.length}</p><h2>${esc(b.title)}</h2><p class="soft">${esc(b.author)}</p><p class="soft small">${b.progress}% read. Updated ${pretty(dayStr(new Date(b.touched)))}.</p></div><button data-do="close">Close</button></div>
+    <button class="go big" id="qa1">Still reading</button><button class="big" id="qa2">Finished</button><button class="big" id="qa3">Did not finish</button>`);
+    for (const [k, p] of [['qa1', {}], ['qa2', { status: 'finished' }], ['qa3', { status: 'stopped' }]]) $(k).onclick = () => { save(id, p); next(); };
+  };
+  if (L.length) show();
+}
+
 /* ---------- Rating several finished books in one go ---------- */
 const unrated = () => all().filter(([, b]) => b.status === 'finished' && !rated(b) && Date.now() > b.snooze).sort((x, y) => (y[1].finished || '').localeCompare(x[1].finished || ''));
 function snoozeRatings(until) { // one tap answers for all of them, with a way back

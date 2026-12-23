@@ -140,7 +140,7 @@ button:disabled{opacity:.55}
 .pw{position:relative;display:block}.pw input{width:100%;padding-right:52px!important;font-weight:400;font-size:16px}.pw button{position:absolute;right:2px;top:0;width:46px;padding:0;border:0;background:none!important}.lab>a,.lab>.link{justify-self:start;font-size:15px;min-height:36px}
 [role=alert].ok:not(:empty){background:var(--panel);color:var(--ink)}
 .who .fol{min-height:36px;padding:0 12px;margin-left:auto;font-size:14px}.who .fol+.icon{margin-left:0}
-.tt{all:unset;cursor:pointer;overflow-wrap:anywhere}.tt:focus-visible{outline:3px solid var(--mint);outline-offset:2px}
+.tt{all:unset;cursor:pointer;display:inline-block;padding:9px 0;margin:-9px 0;overflow-wrap:anywhere}.tt:focus-visible{outline:3px solid var(--mint);outline-offset:2px}
 .btn{display:inline-flex;align-items:center;min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--panel);padding:0 14px;font-weight:600;text-decoration:none;color:inherit}
 .pw input[type=password]+button .off{display:none}
 
