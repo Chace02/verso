@@ -24,7 +24,7 @@ service cloud.firestore {
       allow get: if on();
     }
 
-    // Banned accounts can't post. Only Verso's owner can ban.
+    // Banned accounts can't post. Only the app's owner can ban.
     match /banned/{u} {
       allow read, delete: if admin();
       allow create, update: if admin() && u != me() && request.resource.data.keys().hasOnly(['user', 'at']) && text(request.resource.data.user, 20);
@@ -189,7 +189,7 @@ service cloud.firestore {
       }
     }
 
-    // Feedback. Ideas are a public board with votes. Bug reports go only to the person who sent them and Verso's owner.
+    // Feedback. Ideas are a public board with votes. Bug reports go only to the person who sent them and the app's owner.
     function admin() { return on() && exists(/databases/$(db)/documents/admins/$(me())); }
     match /admins/{u} {
       allow get: if on() && u == me();
@@ -229,7 +229,7 @@ service cloud.firestore {
       }
     }
 
-    // Only Verso's owner can read reports
+    // Only the app's owner can read reports
     match /reports/{id} {
       allow read, delete: if admin();
       allow create: if canPost() && request.resource.data.keys().hasOnly(['by', 'what', 'user', 'reason', 'text', 'at']) && request.resource.data.by == me()

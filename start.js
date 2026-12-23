@@ -25,7 +25,7 @@ function quickStart() {
     tour(on.size);
   };
 }
-const TOUR = [['Now', 'home', 'The books you’re reading, with a bar for how far you are. Verso asks each day if you read.'], ['Library', 'library', 'Every book you’ve read, own or want. Sort them into shelves of your own.'], ['Add', 'add', 'Search, scan a barcode or pick from books chosen for you.'], ['Readers', 'readers', 'Follow people, post reviews, read with friends and join book clubs. This part needs a free account.'], ['Year', 'year', 'Your stats, plus images to share.']];
+const TOUR = [['Now', 'home', 'The books you’re reading, with a bar for how far you are. Between Pages asks each day if you read.'], ['Library', 'library', 'Every book you’ve read, own or want. Sort them into shelves of your own.'], ['Add', 'add', 'Search, scan a barcode or pick from books chosen for you.'], ['Readers', 'readers', 'Follow people, post reviews, read with friends and join book clubs. This part needs a free account.'], ['Year', 'year', 'Your stats, plus images to share.']];
 function tour(n) {
   sheet(`<div class="step"><h2>Finding your way around</h2>${n ? `<p class="soft">Added ${plural(n, 'book')} as finished with 5 stars. You can change that on each book.</p>` : ''}<div class="tour">${TOUR.map(([t, v, p]) => `<div>${$('nav').querySelector(`[data-v=${v}] svg`).outerHTML}<p><b>${t}</b><br><span class="soft">${p}</span></p></div>`).join('')}</div>${n == null ? '<button class="go big" data-do="close">Done</button>' : '<button class="go big" id="qt1">Next</button>'}</div>`);
   if ($('qt1')) $('qt1').onclick = () => {

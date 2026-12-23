@@ -1,6 +1,7 @@
 /* app.js: everything you see and tap. Books are saved only on this phone. */
 
 /* ---------- Saved data ---------- */
+// The app was first called Verso. That name stays here, where nobody sees it, so saved books and old backups keep working.
 const SAVE = 'verso', DAY = 864e5, WEEK = 7 * DAY, NEVER = 8e15;
 const ST = { reading: 'Reading', finished: 'Finished', stopped: 'Did not finish', owned: 'Owned, not started', want: 'Want to read' };
 const SRC = ['Audible', 'Kindle', 'Fable', 'Libby', 'Apple Books', 'Kobo', 'Spotify', 'Everand', 'Paper copy', 'Library copy'];
@@ -138,7 +139,7 @@ const lite = c => c.replace(/^(https:\/\/covers\.openlibrary\.org\/b\/.*)-L\.jpg
 const art = (b, small) => `<span>${esc(b.title)}</span>${b.cover ? `<img src="${esc(small ? lite(b.cover) : b.cover)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}`;
 const coverBtn = (id, b, small) => `<button class="cover" data-open="${esc(id)}" style="background:${tint(b.title)}" aria-label="${esc(b.title)}">${art(b, small)}</button>`;
 const coverPic = (b, small) => `<span class="cover" style="background:${tint(b.title)}" aria-hidden="true">${art(b, small)}</span>`;
-const working = new Set(), hostOf = u => { try { return new URL(u).hostname; } catch (e) { return ''; } }; // picture servers that have answered since Verso opened
+const working = new Set(), hostOf = u => { try { return new URL(u).hostname; } catch (e) { return ''; } }; // picture servers that have answered since Between Pages opened
 addEventListener('error', e => { if (e.target.tagName === 'IMG') badCover(e.target); }, true); // missing cover: show the drawn one
 document.addEventListener('load', e => { if (e.target.tagName === 'IMG' && e.target.closest('.cover')) { if (e.target.naturalWidth < 20) badCover(e.target, true); else working.add(hostOf(e.target.src)); } }, true);
 const stars = b => `<span class="st" style="--p:${(b.rating || 0) * 20}%" role="img" aria-label="${rated(b) ? b.rating + ' stars' : 'Not rated'}">★★★★★</span>`;
@@ -222,16 +223,16 @@ function draw(quiet) {
 
 function drawHome() {
   const h = new Date().getHours(), part = h < 5 ? 'Up late' : h < 12 ? 'Morning' : h < 18 ? 'Afternoon' : 'Evening';
-  $('hello').textContent = D.name ? part + ', ' + D.name : 'Verso';
+  $('hello').textContent = D.name ? part + ', ' + D.name : 'Between Pages';
   const B = all(), open = readingNow(), now = open.filter(([, b]) => !b.hide), Y = new Date().getFullYear(), done = finishes(Y).length, goal = D.goals[Y];
-  const install = !isPhone || installed || skipInstall ? '' : `<div class="panel empty"><h2>Put Verso on your Home Screen</h2>${ANDROID
-    ? (installEvent ? '<p>It opens like any other app and works offline.</p><button class="go" data-do="install">Install Verso</button>' : '<p>Tap the three dots in Chrome, then <b>Add to Home screen</b>. It opens like any other app and works offline.</p>')
+  const install = !isPhone || installed || skipInstall ? '' : `<div class="panel empty"><h2>Put Between Pages on your Home Screen</h2>${ANDROID
+    ? (installEvent ? '<p>It opens like any other app and works offline.</p><button class="go" data-do="install">Install Between Pages</button>' : '<p>Tap the three dots in Chrome, then <b>Add to Home screen</b>. It opens like any other app and works offline.</p>')
     : '<p>Tap the Share button in Safari, then <b>Add to Home Screen</b>. Open it from the new icon and add your books there.</p><p class="soft small">Books added here in Safari stay in Safari. They won’t show up in the app.</p>'}<button class="link" data-do="skip">${ANDROID ? 'Not now' : 'Just look around'}</button></div>`;
   const reading = now.length ? now.map(([id, b]) => `<article class="now" data-id="${esc(id)}">${coverBtn(id, b)}<div><h2><button class="tt" data-open="${esc(id)}">${esc(b.title)}</button></h2><p class="soft">${esc(b.author)}</p>${b.series ? `<p class="soft small">${esc(inSeries(b))}</p>` : ''}${progLine(b)}${forecast(id, b) ? `<p class="soft small">${forecast(id, b)}</p>` : ''}<div class="row"><button class="go" data-log="${esc(id)}">Update progress</button><button class="icon" data-nowmore="${esc(id)}" aria-label="More for ${esc(b.title)}">•••</button>${D.session?.id === id ? '<button data-do="stop">Stop <span class="clock"></span></button>' : `<button data-timer="${esc(id)}">Start timer</button>`}<button data-done>Finished</button></div></div></article>`).join('') + '<button class="link" data-do="nowbooks" style="margin-top:14px">Choose books for this page</button>'
     : open.length ? `<div class="panel empty"><h2>No books on this page</h2><p class="soft">You’re reading ${plural(open.length, 'book')}. Pick what shows up here.</p><button class="go" data-do="nowbooks">Choose books</button></div>`
     : `<div class="panel empty"><h2>${B.length ? 'Nothing open right now' : 'Start with the book you’re reading'}</h2>${B.length ? '' : '<p class="soft">Quick start takes a minute: tap books you’ve loved and get recommendations. Or search for a book, or bring your history over from Goodreads.</p>'}<div class="row">${B.length ? '' : '<button class="go" data-do="quickstart">Quick start</button>'}<button ${B.length ? 'class="go" ' : ''}data-do="add">${B.length ? 'Add a book' : 'Find a book'}</button>${B.length ? '' : '<button data-do="guide">Bring in my Goodreads</button>'}</div></div>`;
   const toStart = B.filter(([, b]) => (b.status === 'owned' || b.status === 'want') && !waiting(b)), nexts = seriesList().filter(s => s.next && s.done).slice(0, 3);
-  put($('home'), install + (broken ? '<div class="nudge"><p>Your saved books couldn’t be read, so Verso is not saving over them. Close the app and open it again.</p></div>' : '') + (install && !B.length ? '' : checkIn(now) + reading) + (D.guide ? `<div class="nudge"><p>You’re on step ${D.guide.step + 1} of ${GUIDE[D.guide.path].length} of bringing in your Goodreads.</p><div class="row"><button class="go" data-do="guide">Pick up where I left off</button><button class="link" data-do="unguide">Never mind</button></div></div>` : '') + nudges(B)
+  put($('home'), install + (broken ? '<div class="nudge"><p>Your saved books couldn’t be read, so Between Pages is not saving over them. Close the app and open it again.</p></div>' : '') + (install && !B.length ? '' : checkIn(now) + reading) + (D.guide ? `<div class="nudge"><p>You’re on step ${D.guide.step + 1} of ${GUIDE[D.guide.path].length} of bringing in your Goodreads.</p><div class="row"><button class="go" data-do="guide">Pick up where I left off</button><button class="link" data-do="unguide">Never mind</button></div></div>` : '') + nudges(B)
     + (B.length ? streakBlock() + comingSoon(B) : '')
     + (B.length ? `<section class="block"><h2>${Y} goal</h2><div class="panel goal">${goal ? `<div class="sw"><p><b>${done}</b> of ${plural(goal, 'book')}</p><button data-do="goal">Change</button></div><div class="bar"><i style="width:${Math.min(100, done / goal * 100)}%"></i></div><p class="soft">${pace(done, goal)}</p>` : `<p>${done ? 'You’ve finished ' + plural(done, 'book') + ' this year.' : 'How many books do you want to read this year?'}</p>`}${goal ? '' : '<div><button data-do="goal">Set a goal</button></div>'}</div></section>` : '')
     + (nexts.length ? `<section class="block"><h2>Next in your series</h2><div style="display:grid;gap:14px">${nexts.map(s => nextRow(s)).join('')}</div></section>` : '')
@@ -274,7 +275,7 @@ function drawLibrary() {
   const rows = B.filter(([, b]) => (tab === 'all' || b.status === tab || (tab[0] === '@' && b.shelves.includes(tab.slice(1)))) && (!$('src').value || b.source === $('src').value) && (!q || squash([b.title, b.author, b.series, b.tags.join(' '), b.shelves.join(' '), b.review].join(' ')).includes(q)))
     .sort(([, a], [, b]) => so === 'rating' ? (b.rating ?? -1) - (a.rating ?? -1) : so === 'title' ? a.title.localeCompare(b.title) : so === 'author' ? a.author.localeCompare(b.author) : b.touched - a.touched);
   const left = filling ? all().filter(needsCover).length : 0;
-  put($('list'), (tab[0] === '@' ? '<p style="margin:-6px 0 12px"><button class="link small" data-do="editshelf">Rename or delete this shelf</button></p>' : '') + (rows.length ? (left ? `<p class="soft small" style="margin-bottom:14px">Finding covers, ${left} to go. Keep Verso open and they’ll fill in.</p>` : '') + `<div class="grid">${rows.map(([id, b]) => `<div class="cell">${sel ? coverBtn(id, b).replace('<button ', `<button aria-pressed="${sel.has(id)}" `) : coverBtn(id, b)}<p>${esc(b.title)}</p>${rated(b) ? stars(b) + ' <small>' + b.rating + '</small>' : `<small>${b.status === 'reading' && b.progress ? b.progress + '% read' : ST[b.status]}</small>`}${b.status === 'reading' ? `<div class="bar mini"><i style="width:${b.progress}%"></i></div>` : ''}</div>`).join('')}</div>`
+  put($('list'), (tab[0] === '@' ? '<p style="margin:-6px 0 12px"><button class="link small" data-do="editshelf">Rename or delete this shelf</button></p>' : '') + (rows.length ? (left ? `<p class="soft small" style="margin-bottom:14px">Finding covers, ${left} to go. Keep Between Pages open and they’ll fill in.</p>` : '') + `<div class="grid">${rows.map(([id, b]) => `<div class="cell">${sel ? coverBtn(id, b).replace('<button ', `<button aria-pressed="${sel.has(id)}" `) : coverBtn(id, b)}<p>${esc(b.title)}</p>${rated(b) ? stars(b) + ' <small>' + b.rating + '</small>' : `<small>${b.status === 'reading' && b.progress ? b.progress + '% read' : ST[b.status]}</small>`}${b.status === 'reading' ? `<div class="bar mini"><i style="width:${b.progress}%"></i></div>` : ''}</div>`).join('')}</div>`
     : `<div class="panel empty"><p>${B.length ? 'No books match.' : 'Your library is empty.'}</p>${B.length ? '' : '<button class="go" data-do="add">Find a book</button>'}</div>`));
 }
 $('tabs').onclick = e => { const t = e.target.closest('[data-tab]'); if (t) { tab = t.dataset.tab; draw(); } };
@@ -457,7 +458,7 @@ async function copyLink() {
 
 /* ---------- Backup, restore, import ---------- */
 async function backup() {
-  const body = JSON.stringify({ app: 'verso', saved: today(), ...D }), name = 'verso-backup-' + today();
+  const body = JSON.stringify({ app: 'verso', saved: today(), ...D }), name = 'between-pages-backup-' + today();
   const done = () => { D.backedUp = Date.now(); D.changes = 0; store(); draw(); if ($('sheet').open) settings(); toast('Backup saved.'); };
   for (const [ext, type] of [['json', 'application/json'], ['txt', 'text/plain']]) {
     const file = new File([body], name + '.' + ext, { type });
@@ -500,7 +501,7 @@ function joinTwins(mine = new Set()) {
   }
 }
 function restore(text) {
-  let d; try { d = JSON.parse(text); } catch (e) { } if (d?.app !== 'verso') return toast('That isn’t a Verso backup file.');
+  let d; try { d = JSON.parse(text); } catch (e) { } if (d?.app !== 'verso') return toast('That isn’t a Between Pages backup file.');
   const k = mergeIn(clean(d)); broken = false;
   store(); draw(); $('sheet').close(); toast(k ? 'Restored ' + plural(k, 'book') + '.' : 'Everything in that backup is already here.');
 }
@@ -520,9 +521,9 @@ function parseCSV(t) { // handles commas, quotes and line breaks inside reviews
 // Step 1: read the file, then ask which app the books came from
 function importCSV(text) {
   const rows = parseCSV(text), has = h => rows[0] && h in rows[0], sg = has('Read Status');
-  if (!has('Title') || !(sg || has('Exclusive Shelf') || has('Bookshelves') || has('Shelves'))) return toast('Verso can’t read that file. It needs a Goodreads or StoryGraph style CSV.');
+  if (!has('Title') || !(sg || has('Exclusive Shelf') || has('Bookshelves') || has('Shelves'))) return toast('Between Pages can’t read that file. It needs a Goodreads or StoryGraph style CSV.');
   if (has('Book Id') && has('Exclusive Shelf')) return runImport(rows, false, ''); // straight from Goodreads: no questions needed
-  sheet(`<h2>${plural(rows.length, 'book')} in this file</h2><form id="im" class="in2"><label>Where do you have these?<select id="ims">${opts({ '': 'A mix, or not sure', ...Object.fromEntries(SRC.map(s => [s, s])) }, '')}</select></label><p class="soft">Books already in Verso keep their ratings and reviews. Only blanks get filled in.</p><div class="row"><button class="go">Bring them in</button><button type="button" data-do="close">Cancel</button></div></form>`);
+  sheet(`<h2>${plural(rows.length, 'book')} in this file</h2><form id="im" class="in2"><label>Where do you have these?<select id="ims">${opts({ '': 'A mix, or not sure', ...Object.fromEntries(SRC.map(s => [s, s])) }, '')}</select></label><p class="soft">Books already in Between Pages keep their ratings and reviews. Only blanks get filled in.</p><div class="row"><button class="go">Bring them in</button><button type="button" data-do="close">Cancel</button></div></form>`);
   $('im').onsubmit = e => { e.preventDefault(); runImport(rows, sg, $('ims').value); };
 }
 // Step 2: add new books, and fill blanks on ones already here
@@ -551,7 +552,7 @@ function runImport(rows, sg, source) {
   }
   D.guide = null; D.changes += k + filled; store(); draw(); backfill();
   const n = st => all().filter(([, b]) => b.status === st).length;
-  sheet(`<div class="step"><h2>${k ? plural(k, 'book') + ' added' : filled ? 'Filled in ' + plural(filled, 'book') : 'Already up to date'}</h2><p>${k || filled ? `Your library now has ${n('finished')} finished, ${n('reading')} in progress and ${n('want') + n('owned')} waiting.` : 'Everything in that file is already here.'}</p>${k ? '<p class="soft">Covers fill in while Verso is open, a few at a time.</p>' : ''}<button class="go big" data-do="seeall">See my library</button></div>`);
+  sheet(`<div class="step"><h2>${k ? plural(k, 'book') + ' added' : filled ? 'Filled in ' + plural(filled, 'book') : 'Already up to date'}</h2><p>${k || filled ? `Your library now has ${n('finished')} finished, ${n('reading')} in progress and ${n('want') + n('owned')} waiting.` : 'Everything in that file is already here.'}</p>${k ? '<p class="soft">Covers fill in while Between Pages is open, a few at a time.</p>' : ''}<button class="go big" data-do="seeall">See my library</button></div>`);
 }
 
 // Marks every released book in a series as read, without touching this year's goal

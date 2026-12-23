@@ -1,6 +1,6 @@
 BEGIN:VCALENDAR
 VERSION:2.0
-PRODID:-//Verso//Reading log//EN
+PRODID:-//Between Pages//Reading log//EN
 BEGIN:VEVENT
 UID:weekly-check-in@verso
 DTSTAMP:20261222T000000Z

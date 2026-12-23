@@ -130,7 +130,7 @@ function comingSoon(B) {
 }
 const calLink = b => 'cal.ics?t=' + encodeURIComponent(b.title + ' is out today') + '&d=' + b.release.replace(/-/g, '');
 // sw.js builds the calendar file. Without it, stop here instead of opening a missing page.
-document.addEventListener('click', e => { if (e.target.closest('[data-cal],[href="reminder.ics"]') && !navigator.serviceWorker?.controller) { e.preventDefault(); toast('Close Verso, open it again, then try that once more.'); } });
+document.addEventListener('click', e => { if (e.target.closest('[data-cal],[href="reminder.ics"]') && !navigator.serviceWorker?.controller) { e.preventDefault(); toast('Close Between Pages, open it again, then try that once more.'); } });
 
 /* ---------- Mood picker ---------- */
 const MOODS = { short: 'Something short', long: 'A big one', spicy: 'Spicy', cozy: 'Cozy', dark: 'Dark', magic: 'Magical', swoony: 'Swoony' };
@@ -171,7 +171,7 @@ async function scan() {
     if (!$('cv')) return st.getTracks().forEach(t => t.stop());
     stopCamera(); camera = st; $('cv').srcObject = st; await $('cv').play().catch(() => {});
     await getReader();
-  } catch (e) { if ($('cs')) $('cs').textContent = camera ? 'The scanner didn’t load. Check your connection and try again.' : 'Verso can’t use the camera. Allow it when your phone asks, or use a photo instead.'; return; }
+  } catch (e) { if ($('cs')) $('cs').textContent = camera ? 'The scanner didn’t load. Check your connection and try again.' : 'Between Pages can’t use the camera. Allow it when your phone asks, or use a photo instead.'; return; }
   const c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true });
   while (camera && $('cv')) {
     const v = $('cv');
@@ -234,7 +234,7 @@ async function newCard() {
   const c = document.createElement('canvas'); c.width = 1080; c.height = 1920; const x = c.getContext('2d');
   x.fillStyle = hue('bg'); x.fillRect(0, 0, 1080, 1920); x.fillStyle = hue('deep'); x.beginPath(); x.ellipse(540, 2240, 1250, 900, 0, 0, 7); x.fill(); x.textAlign = 'center'; return [c, x];
 }
-const foot = x => { x.textAlign = 'center'; x.fillStyle = hue('soft'); x.font = '34px Gloock, serif'; x.fillText('Verso', 540, 1850); };
+const foot = x => { x.textAlign = 'center'; x.fillStyle = hue('soft'); x.font = '34px Gloock, serif'; x.fillText('Between Pages', 540, 1850); };
 async function bookCard(b, o) {
   const [c, x] = await newCard(), i = await coverImage(b), rv = o.review && b.review, H = rv ? 700 : 880;
   paintCover(x, i, b, 540, 170, rv ? 520 : 640, H); let y = 170 + H + 120; x.textAlign = 'center';

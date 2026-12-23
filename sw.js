@@ -1,6 +1,6 @@
 /* sw.js: keeps a copy of the app on the phone so it opens offline.
    It asks the internet first, so updates arrive by themselves. */
-const CACHE = 'verso-19', COVERS = 'verso-covers';
+const CACHE = 'verso-20', COVERS = 'verso-covers';
 const FILES = ['./', 'index.html', 'style.css', 'search.js', 'extras.js', 'app.js', 'social.js', 'circle.js', 'club.js', 'recs.js', 'start.js', 'shelf.js', 'wheel.js', 'bell.js', 'privacy.html', 'gloock.woff2', 'instrument.woff2', 'icon-180.png', 'manifest.webmanifest', 'manifest-android.webmanifest'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n !== CACHE && n !== COVERS).map(n => caches.delete(n)))).then(() => self.clients.claim())));
@@ -30,6 +30,6 @@ async function cover(req) {
 
 function calendar(q) {
   const d = (q.get('d') || '').replace(/\D/g, '').slice(0, 8), t = (q.get('t') || 'Book release').slice(0, 220).replace(/[\r\n]+/g, ' ').replace(/([\\;,])/g, '\\$1');
-  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Verso//Reading log//EN', 'BEGIN:VEVENT', 'UID:' + d + '-' + encodeURIComponent(t).slice(0, 40) + '@verso', 'DTSTAMP:20260101T000000Z', 'DTSTART:' + d + 'T090000', 'DURATION:PT15M', 'SUMMARY:' + t, 'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + t, 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR', ''];
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Between Pages//Reading log//EN', 'BEGIN:VEVENT', 'UID:' + d + '-' + encodeURIComponent(t).slice(0, 40) + '@verso', 'DTSTAMP:20260101T000000Z', 'DTSTART:' + d + 'T090000', 'DURATION:PT15M', 'SUMMARY:' + t, 'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + t, 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR', ''];
   return new Response(lines.join('\r\n'), { headers: { 'Content-Type': 'text/calendar; charset=utf-8' } });
 }

@@ -1,4 +1,4 @@
-# Verso
+# Between Pages
 
 A private reading log that installs on your phone like an app. **[Try it live](https://chace02.github.io/verso/)**
 
@@ -90,6 +90,7 @@ node --test                   # runs the tests (needs Node 20 or newer)
 
 ## Known limits
 
+- The app was first called Verso, so the web address and some internal names still say so.
 - Without an account, books live on one phone, so switching phones means using a backup file.
 - Accounts run on Firebase's free plan. If the daily limit is reached, community features pause until it resets.
 - Some indie paperback barcodes aren't in either catalog.
@@ -97,6 +98,6 @@ node --test                   # runs the tests (needs Node 20 or newer)
 
 ## How it was made
 
-I designed Verso and directed the build with Claude, an AI coding assistant: setting requirements, testing it with a real user and deciding what to change.
+I designed Between Pages and directed the build with Claude, an AI coding assistant: setting requirements, testing it with a real user and deciding what to change.
 
 Barcode reading uses [zxing-wasm](https://github.com/Sec-ant/zxing-wasm) (MIT). Fonts are Gloock and Instrument Sans (SIL Open Font License). Accounts use the [Firebase JS SDK](https://github.com/firebase/firebase-js-sdk) (Apache 2.0).

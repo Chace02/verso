@@ -15,7 +15,7 @@ async function wordCheck(text, personal) {
   if (!text.trim()) return '';
   P.filter ||= (await F.getDoc(ref('config', 'filter'))).data();
   const hit = p => p && [text.toLowerCase(), fold(text)].some(t => new RegExp(p).test(t));
-  if (['hate1', 'hate2', 'hate3', 'hate4', 'extra'].some(k => hit(P.filter?.[k]))) return 'That has a word or phrase Verso doesn’t allow. Slurs and hate aren’t posted here.';
+  if (['hate1', 'hate2', 'hate3', 'hate4', 'extra'].some(k => hit(P.filter?.[k]))) return 'That has a word or phrase Between Pages doesn’t allow. Slurs and hate aren’t posted here.';
   if (personal && hit(P.filter?.attack)) return 'Disagreeing is welcome, but that reads as aimed at the person. Try saying it about the book.';
   return '';
 }
@@ -99,7 +99,7 @@ async function useLink() { // runs once someone is signed in
   if (k.g) return openGroup(k.g);
   if (k.u && k.u !== me.username) act(async () => { const d = await F.getDoc(ref('usernames', k.u)); if (!d.exists()) return toast('No one has the username @' + k.u + ' anymore.'); openPerson(d.data().uid, k.u); });
 }
-const linkHello = () => P.link?.u ? `<h2>@${esc(P.link.u)} invited you to Verso</h2><p class="soft">Log your books, post reviews and follow each other. It’s free.</p><p class="soft small">Already have the app? Open it and search for @${esc(P.link.u)} in Readers.</p>` : P.link?.g ? '<h2>You’re invited to read together</h2><p class="soft">Make a free account, or sign in, to see it.</p><p class="soft small">Already have the app? Open it, go to Readers, then Together, and paste the link there.</p>' : '';
+const linkHello = () => P.link?.u ? `<h2>@${esc(P.link.u)} invited you to Between Pages</h2><p class="soft">Log your books, post reviews and follow each other. It’s free.</p><p class="soft small">Already have the app? Open it and search for @${esc(P.link.u)} in Readers.</p>` : P.link?.g ? '<h2>You’re invited to read together</h2><p class="soft">Make a free account, or sign in, to see it.</p><p class="soft small">Already have the app? Open it, go to Readers, then Together, and paste the link there.</p>' : '';
 
 /* ---------- Buddy reads and challenges ---------- */
 const GENRES = ['Fantasy', 'Romance', 'Thriller or mystery', 'Horror', 'Historical fiction', 'Science fiction', 'Literary fiction', 'Memoir', 'Nonfiction', 'Short stories or poetry', 'Young adult', 'Graphic novel'];
@@ -190,7 +190,7 @@ async function wipeGroup(gid) {
 function inviteSheet() {
   const p = P.page, g = p.g, inn = new Set((p.people || []).map(x => x.uid)), L = g.uid === user.uid ? P.followers.filter(f => !inn.has(f.from)) : [];
   sheet(`<div class="step" style="min-height:0">${sheetTop('Invite someone')}${L.length ? '<h3>Your followers</h3>' + L.map(f => `<div class="person"><span>${face(f.fromUser)}@${esc(f.fromUser)}</span><button data-inv="${esc(f.from)}" data-nm="${esc(f.fromUser)}">Invite</button></div>`).join('') : ''}<button class="big" id="gl">Send a link</button><p class="soft small">Anyone with the link and an account can join.</p></div>`);
-  $('gl').onclick = () => sendLink(g.kind === 'buddy' ? 'Read ' + g.title + ' with me on Verso' : g.kind === 'club' ? 'Join my book club on Verso: ' + g.title : 'Join my reading challenge on Verso: ' + g.title, HOME + '?g=' + g.id);
+  $('gl').onclick = () => sendLink(g.kind === 'buddy' ? 'Read ' + g.title + ' with me on Between Pages' : g.kind === 'club' ? 'Join my book club on Between Pages: ' + g.title : 'Join my reading challenge on Between Pages: ' + g.title, HOME + '?g=' + g.id);
   $('sb').querySelectorAll('[data-inv]').forEach(b => b.onclick = async () => {
     b.disabled = true; try { need(); const m = { gid: g.id, uid: b.dataset.inv, user: b.dataset.nm, by: user.uid, ok: false, n: 0, at: F.serverTimestamp() }; await F.setDoc(ref('members', g.id + '_' + m.uid), m); (p.people ||= []).push({ ...m, id: g.id + '_' + m.uid }); b.textContent = 'Invited'; draw(); } catch (e) { b.disabled = false; toast(say(e)); }
   });
@@ -228,14 +228,14 @@ function listPage() {
   const B = (Array.isArray(l.books) ? l.books : []).slice(0, 50).map(b => ({ title: txt(b?.title, 200), author: txt(b?.author, 200), cover: goodCover(b?.cover) }));
   return back + `<div style="margin:16px 0"><h2 style="font-size:30px">${esc(l.title)}</h2><p class="soft">${plural(B.length, 'book')} picked by @${esc(l.user)}</p>${l.note ? `<p style="margin-top:8px">${esc(l.note)}</p>` : ''}</div>${own ? `<div class="row"><button class="go" data-do="sharelist">Send this list</button><button data-do="editlist">Edit</button><button data-do="dellist">Delete</button></div>` : ''}
   ${B.map((b, i) => `<div class="pickr li"><span>${coverPic(b, 1)}</span><div><b class="ti">${esc(b.title)}</b><p class="soft small">${esc(b.author)}</p></div>${own ? '' : same(b) ? '<span class="soft small">In your library</span>' : `<button data-listadd="${i}">Want it</button>`}</div>`).join('')}
-  ${own ? '' : user && me ? `<div class="block" data-uid="${esc(l.uid)}" data-user="${esc(l.user)}"><button class="link" data-person>See @${esc(l.user)}’s reviews</button> <button class="link" data-listmore>Report</button></div>` : `<div class="panel empty" style="margin-top:28px"><h2>Keep your own reading log</h2><p class="soft">Verso tracks what you’re reading, what you thought and what’s next. It’s free.</p><button class="go" data-do="gohome">Try Verso</button></div><p class="small soft" style="margin-top:16px">Something wrong with this list? <a href="mailto:${CONTACT}?subject=Verso%20list%20${esc(l.id)}" style="color:inherit">Report it</a></p>`}`;
+  ${own ? '' : user && me ? `<div class="block" data-uid="${esc(l.uid)}" data-user="${esc(l.user)}"><button class="link" data-person>See @${esc(l.user)}’s reviews</button> <button class="link" data-listmore>Report</button></div>` : `<div class="panel empty" style="margin-top:28px"><h2>Keep your own reading log</h2><p class="soft">Between Pages tracks what you’re reading, what you thought and what’s next. It’s free.</p><button class="go" data-do="gohome">Try Between Pages</button></div><p class="small soft" style="margin-top:16px">Something wrong with this list? <a href="mailto:${CONTACT}?subject=Between%20Pages%20list%20${esc(l.id)}" style="color:inherit">Report it</a></p>`}`;
 }
 
 /* ---------- Taps ---------- */
 Object.assign(SOCIAL, {
   newbuddy: newBuddy, newchallenge: newChallenge, joingroup: joinGroup, invitegroup: inviteSheet, addbuddybook: () => { addBuddyBook(); draw(); }, newlist: () => listSheet(), editlist: () => listSheet(P.page.l),
   buddycur: () => { const id = cur; $('dlg').close(); startBuddy(id); },
-  invite: () => sendLink('Follow what I’m reading on Verso', HOME + '?u=' + me.username), gohome: () => { P.page = null; keepLink(null); go('home'); },
+  invite: () => sendLink('Follow what I’m reading on Between Pages', HOME + '?u=' + me.username), gohome: () => { P.page = null; keepLink(null); go('home'); },
   sharelist: () => sendLink(P.page.l.title, HOME + '?list=' + P.page.l.id),
   dellist: async () => { const l = P.page.l; if (await ask('Delete this list?', 'The link stops working for everyone.', 'Delete')) act(async () => { await F.deleteDoc(ref('lists', l.id)); P.lists = null; P.page = P.page.back; }, 'List deleted.'); }
 });
@@ -248,7 +248,7 @@ $('v-readers').addEventListener('click', e => {
   if ('notemore' in d) moreSheet(x.uid, x.user, '', x.text, 'notes/' + x.id); if ('notedel' in d) act(async () => { await F.deleteDoc(ref('notes', x.id)); P.page.notes = P.page.notes.filter(y => y !== x); });
 });
 $('v-readers').addEventListener('submit', async e => {
-  if (e.target.id === 'plf') { e.preventDefault(); let k; try { k = readLink(new URL($('pl1').value.trim()).searchParams); } catch (x) { } $('pl1').blur(); if (!k || !(k.g || k.u || k.l)) return toast('That isn’t a Verso link.'); if (k.l) return openList(k.l); P.link = k; useLink(); }
+  if (e.target.id === 'plf') { e.preventDefault(); let k; try { k = readLink(new URL($('pl1').value.trim()).searchParams); } catch (x) { } $('pl1').blur(); if (!k || !(k.g || k.u || k.l)) return toast('That isn’t a Between Pages link.'); if (k.l) return openList(k.l); P.link = k; useLink(); }
   if (e.target.id === 'nf') {
     e.preventDefault(); const p = P.page, t = $('nx').value.trim(), b = e.target.querySelector('.go'), err = m => { if ($('ne')) $('ne').textContent = m; }; if (!t) return; b.disabled = true; err('');
     try { need(); const no = await wordCheck(t, true); if (no) return err(no); const r = newRef('notes'), x = { gid: p.gid, uid: user.uid, user: me.username, text: t, n: myN({ g: p.g, m: p.m }), at: F.serverTimestamp() }; await F.setDoc(r, x); p.notes.push({ ...x, id: r.id, at: null }); if ($('nx')) { $('nx').value = ''; $('nx').blur(); } draw(); } catch (x) { err(say(x)); } finally { b.disabled = false; }

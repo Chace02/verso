@@ -25,7 +25,7 @@ async function signedIn(u) {
   const d = await F.getDoc(ref('users', u.uid)); me = d.exists() ? d.data() : null;
   await claimPhone(); syncNow(); if (me) { loadActivity(); peekFeedback(); }
 }
-const say = e => ({ 'auth/email-already-in-use': 'That email already has an account. Sign in instead.', 'auth/invalid-credential': 'That email and password don’t match.', 'auth/wrong-password': 'That password isn’t right.', 'auth/weak-password': 'Use a longer password, at least 8 characters.', 'auth/password-does-not-meet-requirements': 'Use a longer password, at least 8 characters.', 'auth/invalid-email': 'That email doesn’t look right.', 'auth/too-many-requests': 'Too many tries. Wait a few minutes and try again.', 'auth/network-request-failed': 'You’re offline. Try again once you’re connected.', 'resource-exhausted': 'Verso has reached today’s free limit. Your own library still works. Try this again tomorrow.', 'permission-denied': 'That isn’t allowed. If your account is new, confirm your email first.', unavailable: 'You’re offline. Try again once you’re connected.' })[e?.code] || 'That didn’t go through. Try again in a minute.';
+const say = e => ({ 'auth/email-already-in-use': 'That email already has an account. Sign in instead.', 'auth/invalid-credential': 'That email and password don’t match.', 'auth/wrong-password': 'That password isn’t right.', 'auth/weak-password': 'Use a longer password, at least 8 characters.', 'auth/password-does-not-meet-requirements': 'Use a longer password, at least 8 characters.', 'auth/invalid-email': 'That email doesn’t look right.', 'auth/too-many-requests': 'Too many tries. Wait a few minutes and try again.', 'auth/network-request-failed': 'You’re offline. Try again once you’re connected.', 'resource-exhausted': 'Between Pages has reached today’s free limit. Your own library still works. Try this again tomorrow.', 'permission-denied': 'That isn’t allowed. If your account is new, confirm your email first.', unavailable: 'You’re offline. Try again once you’re connected.' })[e?.code] || 'That didn’t go through. Try again in a minute.';
 
 /* ---------- Online library backup ---------- */
 let syncing = false, syncT = null, lastPush = 0, quiet = false;
@@ -71,7 +71,7 @@ async function syncNow() {
 document.addEventListener('visibilitychange', () => { if (user && (document.hidden ? D.dirty : true)) syncNow(); });
 addEventListener('online', () => syncNow());
 
-/* ---------- Sharing a review on Verso ---------- */
+/* ---------- Sharing a review on Between Pages ---------- */
 const slug = b => { const k = bookKey(b).replace('|', ' ').trim().replace(/[^a-z0-9]+/g, '-').slice(0, 110); return /[a-z0-9]/.test(squash(b.title)) ? k : 'x' + [...String(b.title + b.author)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(36); };
 const goodCover = c => /^https:\/\/(covers\.openlibrary\.org|[a-z0-9-]+\.mzstatic\.com)\//.test(c) ? c : '';
 // Notes what needs sending, so it still goes out later if the phone is offline
@@ -85,18 +85,18 @@ async function sendReviews() {
   if (!me || !verified()) return;
   for (const [k, id] of Object.entries(D.outbox)) {
     const b = D.books[id], r = ref('reviews', user.uid + '_' + k);
-    const no = b?.shared && await wordCheck(b.review); if (no) { delete D.outbox[k]; toast('Your review of ' + b.title + ' wasn’t updated on Verso. ' + no); continue; }
+    const no = b?.shared && await wordCheck(b.review); if (no) { delete D.outbox[k]; toast('Your review of ' + b.title + ' wasn’t updated on Between Pages. ' + no); continue; }
     if (b?.shared) await F.setDoc(r, { uid: user.uid, user: me.username, key: k, title: b.title, author: b.author, cover: goodCover(b.cover), rating: b.rating, spice: b.spice, text: b.review.slice(0, 4000), spoiler: b.spoiler, priv: me.private, at: F.serverTimestamp() }, { merge: true });
     else { await purgeReview(r.id); await F.deleteDoc(r); }
     if (D.outbox[k] === id) delete D.outbox[k];
     P.feed = P.recent = null;
   }
 }
-// The "Share on Verso" part of a book's page
+// The "Share on Between Pages" part of a book's page
 function shareBox(b) {
   const can = (rated(b) || b.review) && ['finished', 'stopped'].includes(b.status);
-  if (!user || !me) return can ? '<button class="link small" data-do="readers">Post this on Verso with a free account</button>' : ''; // one quiet line, and only once there is something to post
-  return `<div class="panel in2" style="padding:16px">${!can && !b.shared ? '' : `<div class="sw"><span><b>Post on Verso</b><br><span class="soft small">${!can ? 'Finish the book and add a rating or review first.' : me.private ? 'Only your approved followers will see it.' : 'Anyone signed in to Verso can see it.'}</span></span><button role="switch" aria-checked="${!!b.shared}" aria-label="Post on Verso" data-do="toggleshare"></button></div>`}
+  if (!user || !me) return can ? '<button class="link small" data-do="readers">Post this on Between Pages with a free account</button>' : ''; // one quiet line, and only once there is something to post
+  return `<div class="panel in2" style="padding:16px">${!can && !b.shared ? '' : `<div class="sw"><span><b>Post on Between Pages</b><br><span class="soft small">${!can ? 'Finish the book and add a rating or review first.' : me.private ? 'Only your approved followers will see it.' : 'Anyone signed in to Between Pages can see it.'}</span></span><button role="switch" aria-checked="${!!b.shared}" aria-label="Post on Between Pages" data-do="toggleshare"></button></div>`}
   ${b.shared ? `<div class="sw"><span>Hide it as a spoiler</span><button role="switch" aria-checked="${!!b.spoiler}" aria-label="Hide it as a spoiler" data-do="togglespoiler"></button></div>` : ''}<div class="row"><button data-do="bookreaders">What other readers think</button><button data-do="notescur">Content notes</button>${['finished', 'stopped'].includes(b.status) ? '' : '<button data-do="buddycur">Buddy read</button>'}</div></div>`;
 }
 
@@ -157,7 +157,7 @@ function drawReaders() {
 }
 function signForm(el) {
   const up = P.mode === 'up';
-  el.innerHTML = `<div class="panel empty" style="width:100%;justify-items:stretch">${up && linkHello() || `<h2>${up ? 'Read with other people' : 'Welcome back'}</h2><p class="soft">${up ? 'Post reviews, follow readers with your taste, and keep your library backed up. It’s free, and you can keep using Verso without it.' : 'Sign in to get your library and reviews.'}</p>`}
+  el.innerHTML = `<div class="panel empty" style="width:100%;justify-items:stretch">${up && linkHello() || `<h2>${up ? 'Read with other people' : 'Welcome back'}</h2><p class="soft">${up ? 'Post reviews, follow readers with your taste, and keep your library backed up. It’s free, and you can keep using Between Pages without it.' : 'Sign in to get your library and reviews.'}</p>`}
   <form id="af" class="in2"><label class="lab">Email<input id="ae" type="email" autocomplete="${up ? 'email' : 'username'}" required></label>${passField('ap', up ? 'Password, at least 8 characters' : 'Password', up ? 'new-password' : 'current-password', up ? 8 : 1)}${up ? passField('ap2', 'Confirm password', 'new-password') : ''}
   ${up ? '<label class="chk"><input id="ag" type="checkbox" required><span>I’m 18 or older, and I agree to the <a href="privacy.html" target="_blank" rel="noopener" style="color:inherit">privacy and community rules</a>.</span></label>' : ''}
   <p id="am" role="alert"></p><button class="go big">${up ? 'Create account' : 'Sign in'}</button></form><div class="row"><button class="link" data-do="${up ? 'signinmode' : 'signupmode'}">${up ? 'I already have an account' : 'Create an account'}</button><button class="link" data-do="forgot">Forgot password?</button></div></div>`;
@@ -175,7 +175,7 @@ function nameForm(el) {
   <div class="sw"><span><b>Private account</b><br><span class="soft small">Approve who follows you. You can change this anytime.</span></span><button type="button" id="upv" role="switch" aria-checked="false" aria-label="Private account"></button></div><p id="um" role="alert"></p><button class="go big">Continue</button></form><button class="link" data-do="signout">Use a different email</button></div>`;
   $('upv').onclick = e => e.currentTarget.setAttribute('aria-checked', e.currentTarget.getAttribute('aria-checked') !== 'true');
   $('uf').onsubmit = async e => {
-    e.preventDefault(); const n = $('un').value.trim().toLowerCase(); if (!/^[a-z0-9_]{3,20}$/.test(n) || /^(admin|verso|support|moderator)/.test(n)) return $('um').textContent = 'Use 3 to 20 letters, numbers or underscores.';
+    e.preventDefault(); const n = $('un').value.trim().toLowerCase(); if (!/^[a-z0-9_]{3,20}$/.test(n) || /^(admin|verso|between_?pages|support|moderator)/.test(n)) return $('um').textContent = 'Use 3 to 20 letters, numbers or underscores.';
     try {
       if ((await F.getDoc(ref('usernames', n))).exists()) return $('um').textContent = 'That one is taken. Try another.';
       P.filter ||= (await F.getDoc(ref('config', 'filter'))).data(); if (await wordCheck(n) || new RegExp(P.filter.names).test(n)) return $('um').textContent = 'That username isn’t allowed. Try another.';
@@ -307,7 +307,7 @@ const SOCIAL = {
   checkmail: () => act(async () => { await user.reload(); if (!user.emailVerified) return toast('Not confirmed yet. Tap the link in the email first.'); await user.getIdToken(true); toast('Confirmed. You can post and follow now.'); syncNow(); }),
   syncnow: () => { D.dirty = true; syncNow().then(() => toast(P.syncError || 'Backed up.')); }, deleteaccount: deleteAccount, toggleprivate: () => setPrivate(!me.private),
   readback: () => { P.page = P.page?.back || null; draw(); }, bookreaders: () => { const b = D.books[cur]; $('dlg').close(); openBookPage(b); },
-  toggleshare: async () => { flush(); const id = cur, b = D.books[cur]; if (!b.shared && !verified()) return toast('Confirm your email first. The link is in your inbox.'); if (!b.shared) { const no = await wordCheck(b.review).catch(() => ''); if (no) return toast(no); } save(id, { shared: !b.shared }); fill(); toast(b.shared ? 'Removed from Verso.' : 'Posted on Verso.'); },
+  toggleshare: async () => { flush(); const id = cur, b = D.books[cur]; if (!b.shared && !verified()) return toast('Confirm your email first. The link is in your inbox.'); if (!b.shared) { const no = await wordCheck(b.review).catch(() => ''); if (no) return toast(no); } save(id, { shared: !b.shared }); fill(); toast(b.shared ? 'Removed from Between Pages.' : 'Posted on Between Pages.'); },
   togglespoiler: () => { save(cur, { spoiler: !D.books[cur].spoiler }); fill(); }
 };
 $('v-readers').addEventListener('click', e => {
