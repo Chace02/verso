@@ -93,7 +93,7 @@ dialog::backdrop{background:#02150ecc}
 .mid{display:grid;justify-items:center;gap:6px}
 .slide{position:relative;width:250px;height:52px}.slide .st{font-size:50px;width:250px;display:flex}.slide .st span{width:50px;text-align:center}
 .slide input{position:absolute;inset:0;height:100%;opacity:0;cursor:pointer;touch-action:pan-y}.slide:focus-within{outline:3px solid var(--mint);border-radius:8px}
-#rn{font:30px/1 Gloock,Georgia,serif;min-width:96px;text-align:center}
+#rn,.rn{font:30px/1 Gloock,Georgia,serif;min-width:96px;text-align:center}
 .panel button:not(.go):not(.link){background:var(--panel)}
 #sp button{width:44px;padding:0;color:var(--soft)}.spice{display:grid;justify-items:center;gap:8px;border-top:1px solid var(--line);width:100%;margin-top:10px;padding-top:14px}.spice h3{margin:0}#sp{justify-content:center}#sp .on{color:var(--hot)}#sp .on path:first-child{fill:var(--hot)}
 .chips{margin-bottom:10px}.chips button{min-height:40px;border-radius:20px;font-weight:500;font-size:15px}

@@ -255,11 +255,12 @@ function pace(done, goal) {
 
 /* Check-ins: a week without news, a finished book with no rating, an old backup */
 function nudges(B) {
-  const now = Date.now(), L = [], ago = t => Math.floor((now - t) / DAY);
+  const now = Date.now(), L = [], ago = t => Math.floor((now - t) / DAY), U = unrated();
   for (const [id, b] of B) {
     if (b.status === 'reading' && !b.hide && now - b.touched >= WEEK) L.push(`<div class="nudge" data-id="${esc(id)}"><p>It’s been ${ago(b.touched)} days. Still reading <b>${esc(b.title)}</b>?</p><div class="row"><button class="go" data-n="still">Still reading</button><button data-n="finished">Finished</button><button data-n="stopped">Did not finish</button></div></div>`);
-    if (b.status === 'finished' && !rated(b) && now > b.snooze) L.push(`<div class="nudge" data-id="${esc(id)}"><p>You finished <b>${esc(b.title)}</b> but haven’t rated it.</p><div class="row"><button class="go" data-n="rate">Rate it</button><button class="link" data-n="later">Ask me next week</button></div></div>`);
+    if (U.length === 1 && U[0][0] === id) L.push(`<div class="nudge" data-id="${esc(id)}"><p>You finished <b>${esc(b.title)}</b> but haven’t rated it.</p><div class="row"><button class="go" data-n="rate">Rate it</button><button class="link" data-n="later">Ask me next week</button></div></div>`);
   }
+  if (U.length > 1) L.push(`<div class="nudge"><p><b>${U.length} finished books</b> need a rating.</p><div class="row"><button class="go" data-do="rateall">Rate them</button><button class="link" data-do="ratelater">Later</button><button class="link" data-do="ratenever">Don’t ask</button></div></div>`);
   for (const [id, b] of B) if (b.release && !waiting(b) && ['want', 'owned'].includes(b.status)) L.unshift(`<div class="nudge" data-id="${esc(id)}"><p><b>${esc(b.title)}</b> is out${daysTo(b.release) ? '' : ' today'}.</p><div class="row"><button class="go" data-n="reading">Start it</button><button data-n="own">I have it</button><button class="link" data-n="seen">Not yet</button></div></div>`);
   const last = Math.max(0, ...B.map(([, b]) => b.touched));
   if (B.length && !B.some(([, b]) => b.status === 'reading') && now - last >= WEEK && now > D.snooze) L.push(`<div class="nudge"><p>No updates in ${ago(last)} days. Reading anything new?</p><div class="row"><button class="go" data-do="add">Add a book</button><button class="link" data-n="quiet">Ask me next week</button></div></div>`);

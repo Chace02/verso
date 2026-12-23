@@ -311,3 +311,27 @@ function ownCover(done) {
   };
   f.click();
 }
+
+/* ---------- Rating several finished books in one go ---------- */
+const unrated = () => all().filter(([, b]) => b.status === 'finished' && !rated(b) && Date.now() > b.snooze).sort((x, y) => (y[1].finished || '').localeCompare(x[1].finished || ''));
+function snoozeRatings(until) { // one tap answers for all of them, with a way back
+  const was = unrated().map(([id, b]) => [id, b.snooze]); batch(() => was.forEach(([id]) => D.books[id].snooze = until));
+  toast(until === NEVER ? 'Won’t ask about these again.' : 'Will ask again next week.', 'Undo', () => batch(() => was.forEach(([id, s]) => { if (D.books[id]) D.books[id].snooze = s; })));
+}
+function rateAll() {
+  const L = unrated().map(([id]) => id); let i = 0, v = null, n = 0;
+  const next = () => { i++; while (i < L.length && !D.books[L[i]]) i++; i < L.length ? show() : ($('sheet').close(), toast(n ? 'Rated ' + plural(n, 'book') + '.' : 'All done.')); };
+  const show = () => {
+    const id = L[i], b = D.books[id]; v = null;
+    sheet(`<div class="bh"><div>${coverPic(b, 1)}</div><div><p class="soft small">${i + 1} of ${L.length}</p><h2>${esc(b.title)}</h2><p class="soft">${esc(b.author)}</p></div><button data-do="close">Close</button></div>
+    <div class="panel mid"><div class="slide"><div class="st" id="qs1" aria-hidden="true"><span>★</span><span>★</span><span>★</span><span>★</span><span>★</span></div><input id="qs2" type="range" min="0" max="5" step="0.25" value="0" aria-label="Your rating, 0 to 5 stars" aria-valuetext="Not rated"></div>
+    <div class="row mid2"><button id="qsm" aria-label="− ¼ star">− ¼</button><span id="qsn" class="rn">Rate it</span><button id="qsp" aria-label="+ ¼ star">+ ¼</button></div></div>
+    <button class="go big" id="qsg" disabled>${i + 1 < L.length ? 'Save and next' : 'Save'}</button><div class="row mid2"><button class="link" id="qsk">Skip for now</button><button class="link" id="qsx">Don’t ask about this one</button></div>`);
+    const set = x => { v = Math.min(5, Math.max(0, x)); $('qs1').style.setProperty('--p', v * 20 + '%'); $('qs2').value = v; $('qs2').setAttribute('aria-valuetext', v + ' stars'); $('qsn').textContent = v; $('qsg').disabled = false; };
+    $('qs2').oninput = e => set(+e.target.value); $('qsm').onclick = () => set((v ?? 0) - .25); $('qsp').onclick = () => set((v ?? 0) + .25);
+    $('qsg').onclick = () => { n++; save(id, { rating: v }); next(); };
+    $('qsk').onclick = () => { D.books[id].snooze = Date.now() + WEEK; store(); draw(); next(); };
+    $('qsx').onclick = () => { D.books[id].snooze = NEVER; store(); draw(); next(); };
+  };
+  if (L.length) show();
+}

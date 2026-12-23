@@ -311,6 +311,7 @@ function deleteAccount() {
 }
 const SOCIAL = {
   toaccount: () => { P.mode = 'up'; $('readers').innerHTML = ''; go('readers'); },
+  rateall: rateAll, ratelater: () => snoozeRatings(Date.now() + WEEK), ratenever: () => snoozeRatings(NEVER),
   noteok: () => { try { localStorage.setItem('verso-note', NOTE.id); } catch (e) { } draw(); },
   move: () => { mvStep = 0; moveSheet(); }, movenext: () => { mvStep++; moveSheet(); }, moveback: () => { mvStep--; moveSheet(); },
   movelater: () => { try { localStorage.setItem('verso-later', Date.now() + 3 * DAY); } catch (e) { } draw(); },
