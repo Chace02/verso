@@ -102,7 +102,7 @@ function logSheet(id) {
   const where = wireWhere(b);
   $('lg').onsubmit = e => { e.preventDefault(); const w = where(); $('sheet').close(); saveWhere(id, w); };
 }
-const pickRow = ([id, b], end) => `<div class="pickr"><span>${coverPic(b)}</span><div><b class="ti">${esc(b.title)}</b><p class="soft small">${b.progress}% read</p></div>${end}</div>`;
+const pickRow = ([id, b], end) => `<div class="pickr"><span>${coverPic(b, 1)}</span><div><b class="ti">${esc(b.title)}</b><p class="soft small">${b.progress}% read</p></div>${end}</div>`;
 // The daily question at the top of the Now page
 const checkIn = now => !now.length || D.days.includes(today()) || D.notToday === today() ? '' : '<div class="nudge first"><h2>Did you read today?</h2><div class="row"><button class="go" data-do="readyes">Yes</button><button data-do="readno">Not today</button></div></div>';
 function readYes() {

@@ -53,7 +53,7 @@ let recBusy = false, recFail = false;
 const recStale = () => { const n = all().filter(([, b]) => rated(b)).length; return !D.recs || Date.now() - D.recs.at > 7 * DAY || Math.abs(n - D.recs.n) >= 3; };
 async function makeRecs(force) {
   const L = loved(); if (recBusy || L.length < 3 || !navigator.onLine || (!force && (!recStale() || Date.now() - (D.recTry || 0) < 6 * 36e5))) return;
-  recBusy = true; recFail = false; D.recTry = Date.now(); draw();
+  recBusy = true; recFail = false; D.recTry = Date.now(); draw(true);
   try {
     for (let i = 0; filling && i < 5; i++) await slow(2000); // let missing covers go first, but not forever
     // 1. What are the favorites about?
@@ -68,7 +68,7 @@ async function makeRecs(force) {
     const found = []; let miss = 0; for (const a of asks) try { found.push(...await askShelf(...a)); } catch (e) { miss++; }
     if (miss === asks.length) throw Error('busy');
     D.recs = { at: Date.now(), n: all().filter(([, b]) => rated(b)).length, list: rankRecs(found, F1, all(), D.nope) }; store();
-  } catch (e) { recFail = true; } finally { recBusy = false; draw(); }
+  } catch (e) { recFail = true; } finally { recBusy = false; draw(true); }
 }
 const recList = () => (D.recs?.list || []).filter(r => !same(r) && !D.nope.includes(bookKey(r)));
 // The full list, on the Add page
@@ -76,7 +76,7 @@ function recsBlock() {
   const n = loved().length, L = recList(); if (!all().length) return '';
   if (n < 3) return `<section class="block"><h2>Recommended for you</h2><p class="soft">Rate ${n ? plural(3 - n, 'more book') : 'three books'} 4 stars or higher and picks based on them show up here.</p></section>`;
   if (recStale()) setTimeout(makeRecs);
-  return `<section class="block"><h2>Recommended for you</h2><p class="soft small">${recBusy ? 'Looking through the catalog. This takes up to a minute.' : recFail && !L.length ? 'The catalog didn’t answer. Try again in a few minutes.' : 'Based on the books you rated highly.'}</p>${L.map((r, i) => `<div class="pickr li"><span>${coverPic(r)}</span><div><b class="ti">${esc(r.title)}</b><p class="soft small">${esc(r.author)}</p><p class="small">${esc(r.why)}</p><p><button class="link small" data-recno="${i}">Not for me</button></p></div><button data-recadd="${i}">Want it</button></div>`).join('') || (recBusy || recFail ? '' : '<p class="soft">Nothing new right now. Rating more books helps.</p>')}${recBusy ? '' : '<div style="margin-top:14px"><button data-do="recsagain">Look again</button></div>'}</section>`;
+  return `<section class="block"><h2>Recommended for you</h2><p class="soft small">${recBusy ? 'Looking through the catalog. This takes up to a minute.' : recFail && !L.length ? 'The catalog didn’t answer. Try again in a few minutes.' : 'Based on the books you rated highly.'}</p>${L.map((r, i) => `<div class="pickr li"><span>${coverPic(r, 1)}</span><div><b class="ti">${esc(r.title)}</b><p class="soft small">${esc(r.author)}</p><p class="small">${esc(r.why)}</p><p><button class="link small" data-recno="${i}">Not for me</button></p></div><button data-recadd="${i}">Want it</button></div>`).join('') || (recBusy || recFail ? '' : '<p class="soft">Nothing new right now. Rating more books helps.</p>')}${recBusy ? '' : '<div style="margin-top:14px"><button data-do="recsagain">Look again</button></div>'}</section>`;
 }
 // A row of covers on the Now page
 const recsStrip = () => { const L = recList().slice(0, 10); if (loved().length >= 3 && recStale()) setTimeout(makeRecs, 4000); return L.length ? `<section class="block"><h2>Recommended for you</h2><div class="strip" style="padding-bottom:12px">${L.map(r => `<button class="cover" data-do="seerecs" style="background:${tint(r.title)}" aria-label="${esc(r.title)}">${art(r)}</button>`).join('')}</div><button data-do="seerecs">See all</button></section>` : ''; };

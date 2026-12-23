@@ -18,7 +18,7 @@ function spinWheel(items, o) {
     el.style.transition = calm ? 'none' : 'transform 4.2s cubic-bezier(.12,.72,.1,1)'; el.style.transform = `rotate(${turn}deg)`;
     setTimeout(() => {
       busy = false; if (!el.isConnected) return; const x = on[w]; $('ws').disabled = false; $('ws').textContent = 'Spin again'; $('ws').classList.remove('go');
-      $('wr').innerHTML = `<div class="pickr win"><span>${coverPic(x.b)}</span><div><b class="ti">${esc(x.title)}</b><p class="soft small">${esc(x.b.author || '')}</p></div></div><div class="row" style="margin-top:12px"><button class="go" id="wg">${o.act}</button>${pool.length > 1 ? '<button id="wx">Take it off</button>' : ''}</div>`;
+      $('wr').innerHTML = `<div class="pickr win"><span>${coverPic(x.b, 1)}</span><div><b class="ti">${esc(x.title)}</b><p class="soft small">${esc(x.b.author || '')}</p></div></div><div class="row" style="margin-top:12px"><button class="go" id="wg">${o.act}</button>${pool.length > 1 ? '<button id="wx">Take it off</button>' : ''}</div>`;
       $('wg').onclick = () => { $('sheet').close(); o.go(x); }; if ($('wx')) $('wx').onclick = () => { pool.splice(pool.indexOf(x), 1); deal(); turn = 0; show(); };
     }, calm ? 60 : 4300);
   };
@@ -33,7 +33,7 @@ function myWheel(k = 'all', act, done) {
 }
 function chooseForWheel(A, act, done) {
   const on = new Set();
-  sheet(`<div class="step">${sheetTop('Choose books')}<div class="in2" id="cw">${A.sort((a, b) => a[1].title.localeCompare(b[1].title)).map(([id, b]) => `<label class="pickr"><span>${coverPic(b)}</span><span><b class="ti">${esc(b.title)}</b><br><span class="soft small">${esc(b.author)}</span></span><input type="checkbox" value="${esc(id)}"></label>`).join('')}</div><div class="stick"><button class="go big" id="cwg" disabled>Pick at least two</button></div></div>`);
+  sheet(`<div class="step">${sheetTop('Choose books')}<div class="in2" id="cw">${A.sort((a, b) => a[1].title.localeCompare(b[1].title)).map(([id, b]) => `<label class="pickr"><span>${coverPic(b, 1)}</span><span><b class="ti">${esc(b.title)}</b><br><span class="soft small">${esc(b.author)}</span></span><input type="checkbox" value="${esc(id)}"></label>`).join('')}</div><div class="stick"><button class="go big" id="cwg" disabled>Pick at least two</button></div></div>`);
   $('cw').onchange = e => { e.target.checked ? on.add(e.target.value) : on.delete(e.target.value); $('cwg').disabled = on.size < 2; $('cwg').textContent = on.size < 2 ? 'Pick at least two' : 'Put ' + on.size + ' on the wheel'; };
   $('cwg').onclick = () => spinWheel([...on].map(id => ({ id, title: D.books[id].title, b: D.books[id] })), { act: act || 'Start reading', go: x => done ? done(x.id) : (save(x.id, { status: 'reading' }, 'Enjoy it.'), go('home')) });
 }

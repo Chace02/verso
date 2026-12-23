@@ -86,7 +86,7 @@ function store() {
   try { localStorage.setItem(SAVE, JSON.stringify(D)); } catch (e) { toast('This phone would not save that change. Make a backup from Settings.'); }
 }
 navigator.storage?.persist?.().catch(() => {});
-addEventListener('storage', e => { if (e.key === SAVE && e.newValue) { D = clean(JSON.parse(e.newValue)); draw(); } });
+addEventListener('storage', e => { if (e.key === SAVE && e.newValue) { D = clean(JSON.parse(e.newValue)); draw(true); } });
 
 /* ---------- Changing books ---------- */
 const all = () => Object.entries(D.books);
@@ -132,9 +132,11 @@ function toast(t, btn, fn) {
 /* ---------- Small pieces used on every screen ---------- */
 const GREENS = ['#1c7a5c', '#9c4a3c', '#2f6f7e', '#7a5a1c', '#5a4a7e', '#b0596b', '#3f6b2f'];
 const tint = t => GREENS[[...String(t)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % GREENS.length];
-const art = b => `<span>${esc(b.title)}</span>${b.cover ? `<img src="${esc(b.cover)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}`;
-const coverBtn = (id, b) => `<button class="cover" data-open="${esc(id)}" style="background:${tint(b.title)}" aria-label="${esc(b.title)}">${art(b)}</button>`;
-const coverPic = b => `<span class="cover" style="background:${tint(b.title)}" aria-hidden="true">${art(b)}</span>`;
+// Small spots get a small picture, which loads much faster
+const lite = c => c.replace(/^(https:\/\/covers\.openlibrary\.org\/b\/.*)-L\.jpg$/, '$1-M.jpg').replace(/^(https:\/\/\S+\.mzstatic\.com\/\S+)\/400x600bb/, '$1/200x300bb');
+const art = (b, small) => `<span>${esc(b.title)}</span>${b.cover ? `<img src="${esc(small ? lite(b.cover) : b.cover)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}`;
+const coverBtn = (id, b, small) => `<button class="cover" data-open="${esc(id)}" style="background:${tint(b.title)}" aria-label="${esc(b.title)}">${art(b, small)}</button>`;
+const coverPic = (b, small) => `<span class="cover" style="background:${tint(b.title)}" aria-hidden="true">${art(b, small)}</span>`;
 addEventListener('error', e => { if (e.target.tagName === 'IMG') badCover(e.target); }, true); // missing cover: show the drawn one
 document.addEventListener('load', e => { if (e.target.tagName === 'IMG' && e.target.closest('.cover') && e.target.naturalWidth < 20) badCover(e.target); }, true);
 const stars = b => `<span class="st" style="--p:${(b.rating || 0) * 20}%" role="img" aria-label="${rated(b) ? b.rating + ' stars' : 'Not rated'}">★★★★★</span>`;
@@ -159,7 +161,7 @@ function seriesList() {
     return { ...s, steps, done, next: steps.find(x => !x.own || !['finished', 'reading', 'stopped'].includes(x.own[1].status)) };
   }).sort((a, b) => Math.max(...b.mine.map(m => m[1].touched)) - Math.max(...a.mine.map(m => m[1].touched)));
 }
-const nextRow = (s, label = 'Next in ' + s.name) => { const n = s.next, b = n.own?.[1] || n.h; return `<div class="next" data-k="${esc(s.k)}">${n.own ? coverBtn(n.own[0], b) : coverPic(b)}<div><b>${esc(b.title)}</b><br><span class="soft small">${esc(label)}</span></div>${n.own ? `<button data-start="${esc(n.own[0])}">Start</button>` : '<button data-wantnext>Want it</button>'}</div>`; };
+const nextRow = (s, label = 'Next in ' + s.name) => { const n = s.next, b = n.own?.[1] || n.h; return `<div class="next" data-k="${esc(s.k)}">${n.own ? coverBtn(n.own[0], b, 1) : coverPic(b, 1)}<div><b>${esc(b.title)}</b><br><span class="soft small">${esc(label)}</span></div>${n.own ? `<button data-start="${esc(n.own[0])}">Start</button>` : '<button data-wantnext>Want it</button>'}</div>`; };
 
 /* Quietly fills in missing covers and series lists, one at a time so the free catalogs are not flooded */
 let filling = false; const tries = {}, deadCovers = new Set();
@@ -185,15 +187,15 @@ async function backfill() {
         const list = await seriesBooks(ser.name).catch(() => null);
         D.series[ser.k] = { at: list ? Date.now() : Date.now() - 29 * DAY, books: list || D.series[ser.k]?.books || [] };
       } else break;
-      store(); draw(); await new Promise(r => setTimeout(r, wait));
+      store(); draw(true); await new Promise(r => setTimeout(r, wait));
     }
-  } finally { filling = false; draw(); }
+  } finally { filling = false; draw(true); }
 }
 // A cover address that doesn't load, or loads as a blank dot, is looked up again
 function badCover(img) {
   const src = img.getAttribute('src'); img.remove();
   if (!navigator.onLine || deadCovers.has(src) || !src.startsWith('https:')) return; deadCovers.add(src);
-  let n = 0; for (const [id, b] of all()) if (b.cover === src) { D.books[id] = { ...b, cover: '', v: 2 }; n++; }
+  let n = 0; for (const [id, b] of all()) if (b.cover === src || lite(b.cover) === src) { D.books[id] = { ...b, cover: '', v: 2 }; n++; }
   if (n) { store(); backfill(); }
 }
 
@@ -207,10 +209,11 @@ function go(v) {
 $('nav').onclick = e => { const b = e.target.closest('[data-v]'); if (b) { if (b.dataset.v === 'readers' && view === 'readers') P.page = null; go(b.dataset.v); } };
 // Leaves the screen alone when nothing changed, so covers don't blink
 function put(el, html) { if (el.shown !== html) el.innerHTML = el.shown = html; }
-function draw() {
+// quiet: a background update, which must never close a menu someone has open
+function draw(quiet) {
   if (batching) return;
   const rows = () => [...document.querySelectorAll('.view:not([hidden]) .strip')].map(e => [e.closest('section,article')?.querySelector('h2')?.textContent, e]), at = new Map(rows().map(([k, e]) => [k, e.scrollLeft]));
-  ({ home: drawHome, library: drawLibrary, add: () => { drawHits(); put($('recs'), hits.length ? '' : recsBlock()); }, year: drawYear, readers: () => drawReaders(), bell: () => drawBell() })[view]();
+  ({ home: drawHome, library: drawLibrary, add: () => { drawHits(quiet === true); put($('recs'), hits.length ? '' : recsBlock()); }, year: drawYear, readers: () => drawReaders(), bell: () => drawBell() })[view]();
   for (const [k, e] of rows()) if (at.get(k)) e.scrollLeft = at.get(k); // sideways rows stay where you left them
 }
 
@@ -263,7 +266,7 @@ function drawLibrary() {
     put($('list'), S.map(s => `<article class="ser"><h2>${esc(s.name)}</h2>${s.steps.length ? `<p class="soft">${s.done} of ${s.steps.length} read</p><div class="dots">${s.steps.map(x => `<i class="${x.own?.[1].status === 'finished' ? 'r' : x.own?.[1].status === 'reading' ? 'n' : ''}"></i>`).join('')}</div>` : `<p class="soft">${s.done} read, ${s.mine.length} in your library</p>`}${s.next ? nextRow(s, 'Next up') + `<div><button data-allread="${esc(s.k)}">I’ve read them all</button></div>` : ''}<div class="strip" style="padding-bottom:6px">${s.mine.sort((a, b) => a[1].no - b[1].no).map(([id, b]) => coverBtn(id, b)).join('')}</div></article>`).join('') || '<p class="soft">Add a book that’s part of a series and it shows up here with what’s next.</p>');
     return;
   }
-  const sv = $('src').value; $('src').innerHTML = opts({ '': 'Any source', ...Object.fromEntries([...new Set(B.map(([, b]) => b.source).filter(Boolean))].sort().map(s => [s, s])) }, sv);
+  const sv = $('src').value; put($('src'), opts({ '': 'Any source', ...Object.fromEntries([...new Set(B.map(([, b]) => b.source).filter(Boolean))].sort().map(s => [s, s])) }, sv));
   const q = squash($('flt').value), so = $('sort').value;
   const rows = B.filter(([, b]) => (tab === 'all' || b.status === tab || (tab[0] === '@' && b.shelves.includes(tab.slice(1)))) && (!$('src').value || b.source === $('src').value) && (!q || squash([b.title, b.author, b.series, b.tags.join(' '), b.shelves.join(' '), b.review].join(' ')).includes(q)))
     .sort(([, a], [, b]) => so === 'rating' ? (b.rating ?? -1) - (a.rating ?? -1) : so === 'title' ? a.title.localeCompare(b.title) : so === 'author' ? a.author.localeCompare(b.author) : b.touched - a.touched);
@@ -277,7 +280,7 @@ $('flt').oninput = $('src').onchange = $('sort').onchange = () => draw();
 function drawYear() {
   const Y = new Date().getFullYear(), years = [...new Set([Y, ...all().flatMap(([, b]) => [...b.reads, b.finished].filter(Boolean).map(d => +d.slice(0, 4)))])].sort((a, b) => b - a);
   if (!years.includes(year)) year = Y;
-  $('yr').innerHTML = opts(Object.fromEntries(years.map(y => ['y' + y, y])), 'y' + year);
+  put($('yr'), opts(Object.fromEntries(years.map(y => ['y' + y, y])), 'y' + year));
   const F = finishes(year), uniq = [...new Map(F.map(f => [f.id, f])).values()], pages = F.reduce((a, f) => a + f.b.pages, 0), R = uniq.filter(f => rated(f.b));
   if (!F.length) { $('year').innerHTML = `<div class="panel empty"><h2>No finished books in ${year} yet</h2><p class="soft">Mark a book finished and your stats start here. Books need a finish date to count.</p></div>${D.days.length ? '<button class="big" data-do="sharemonth" style="margin-top:14px">Share a month</button>' : ''}`; return; }
   const m = Array(12).fill(0); F.forEach(f => m[+f.d.slice(5, 7) - 1]++); const top = Math.max(...m);
@@ -400,11 +403,12 @@ $('ff').onsubmit = async e => {
   } catch (x) { if (me === round) $('msg').textContent = navigator.onLine ? 'The book catalogs didn’t answer. Try again in a minute.' : 'You’re offline. Search works again once you’re connected.'; }
   drawHits();
 };
-function drawHits() {
-  $('hits').innerHTML = hits.map((h, i) => { const s = same(h); return `<div class="hit" data-i="${i}">${s ? coverBtn(s[0], s[1]) : coverPic(h)}<div><b>${esc(h.title)}</b><br><span class="soft">${esc([by(h), h.release ? '' : h.year].filter(Boolean).join(', '))}</span>${h.release ? `<br><span class="small">Out ${pretty(h.release, 1)}, ${plural(daysTo(h.release), 'day')} to go</span>` : ''}<div class="row">${s ? `<span>${ST[s[1].status]}</span><select data-src aria-label="Where you have it">${srcOpts(s[1].source)}</select><button data-open="${esc(s[0])}">Open</button>` : statusBtns}</div></div></div>`; }).join('');
+function drawHits(quiet) {
+  if (quiet && document.activeElement?.matches('#hits select')) return;
+  put($('hits'), hits.map((h, i) => { const s = same(h); return `<div class="hit" data-i="${i}">${s ? coverBtn(s[0], s[1], 1) : coverPic(h, 1)}<div><b>${esc(h.title)}</b><br><span class="soft">${esc([by(h), h.release ? '' : h.year].filter(Boolean).join(', '))}</span>${h.release ? `<br><span class="small">Out ${pretty(h.release, 1)}, ${plural(daysTo(h.release), 'day')} to go</span>` : ''}<div class="row">${s ? `<span>${ST[s[1].status]}</span><select data-src aria-label="Where you have it">${srcOpts(s[1].source)}</select><button data-open="${esc(s[0])}">Open</button>` : statusBtns}</div></div></div>`; }).join(''));
 }
 $('hits').onclick = e => { const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return; const h = hits[e.target.closest('.hit').dataset.i], id = add(h, a); toast('Added ' + h.title + '.', ['finished', 'stopped'].includes(a) ? 'Rate it' : 'Open', () => openBook(id)); };
-$('hits').onchange = e => { const id = same(hits[e.target.closest('.hit').dataset.i])[0]; if (e.target.value === '+other') { openBook(id); $('dw').value = '+other'; $('ol').hidden = false; $('ow').focus(); } else save(id, { source: e.target.value }); };
+$('hits').onchange = e => { const id = same(hits[e.target.closest('.hit').dataset.i])[0]; if (e.target.value === '+other') { e.target.value = D.books[id].source; openBook(id); $('dw').value = '+other'; $('ol').hidden = false; $('ow').focus(); } else save(id, { source: e.target.value }); };
 $('hand').onclick = () => {
   sheet(`<h2>Type in a book</h2><form id="mf" class="in2"><label>Title<input id="m1" required maxlength="200" autocomplete="off"></label><label>Author<input id="m2" maxlength="200" autocomplete="off"></label><label>Status<select id="m3">${opts(ST, 'reading')}</select></label><div class="row"><button class="go">Add book</button><button type="button" data-do="close">Cancel</button></div></form>`);
   $('m1').value = hits.length ? '' : $('q').value;
