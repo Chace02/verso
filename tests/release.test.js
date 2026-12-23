@@ -10,3 +10,4 @@ test('the version is the same in sw.js and club.js', () => assert.equal(read('sw
 test('every script and style is in the saved copy', () => { for (const f of [...scripts, 'style.css', 'firebase.js']) assert.ok(files.includes(f), f); });
 test('every file in the saved copy exists', () => { for (const f of files) assert.ok(f === './' || fs.existsSync(at(f)), f); });
 test('no two scripts use the same name', () => { new vm.Script(scripts.map(read).join('\n')); });
+test('no personal email in anything people can see', () => { for (const f of [...files.filter(f => /\.(js|html|css|webmanifest)$/.test(f) && f !== 'firebase.js'), 'site/index.html', 'site/404.html', 'README.md']) assert.doesNotMatch(read(f), /@(gmail|icloud|yahoo|outlook|hotmail)\.com/i, f); });
