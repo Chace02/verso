@@ -15,7 +15,8 @@ const today = () => { const d = new Date(); return d.getFullYear() + '-' + Strin
 const newId = () => 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
 // Wording that differs between iPhone and Android
-const ANDROID = /Android/i.test(navigator.userAgent), BROWSER = ANDROID ? 'Chrome' : 'Safari';
+const ANDROID = /Android/i.test(navigator.userAgent), IPAD = /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), IPHONE = /iPhone|iPod/.test(navigator.userAgent), BROWSER = ANDROID ? 'Chrome' : 'Safari';
+const DEV = IPAD ? 'iPad' : ANDROID || IPHONE ? 'phone' : 'computer'; // so the words match what someone is holding
 
 // The import guide: one short step per screen. "show" is a drawing of what to look for.
 const GOODREADS = 'https://www.goodreads.com/review/import';
@@ -26,6 +27,11 @@ const GUIDE = {
     { h: 'Copy the Goodreads link', p: 'Then open ' + BROWSER + ', tap the address bar, paste, and go.', btn: ['copy', 'Copy the link'], more: 'Paste it, don’t search for it. Otherwise the Goodreads app may open, and it can’t export.' },
     EXPORT_STEP,
     { h: 'Tap the link that appears', p: 'Wait for a dated link like this one. Tap it, then tap Download.', show: '<span class="fake flink">Your export from today</span>', more: WAIT },
+    { h: 'Pick the file', p: 'Look in Downloads for this file. That’s the last step.', show: '<span class="fake">goodreads_library_export.csv</span>', btn: ['import', 'Choose the file'] }
+  ],
+  here: [
+    { h: 'Open Goodreads', p: 'Go to this address and sign in:', show: '<span class="fake">goodreads.com/review/import</span>' },
+    { h: 'Click Export Library', p: 'Wait for a dated link to appear, then click it to download the file.', show: '<span class="fake">Export Library</span> <span class="fake flink">Your export from today</span>', more: WAIT },
     { h: 'Pick the file', p: 'Look in Downloads for this file. That’s the last step.', show: '<span class="fake">goodreads_library_export.csv</span>', btn: ['import', 'Choose the file'] }
   ],
   computer: [
@@ -84,7 +90,7 @@ function batch(fn) { batching = true; try { fn(); } finally { batching = false; 
 function store() {
   if (broken || batching) return;
   if (typeof queueSync === 'function') queueSync();
-  try { localStorage.setItem(SAVE, JSON.stringify(D)); } catch (e) { toast('This phone would not save that change. Make a backup from Settings.'); }
+  try { localStorage.setItem(SAVE, JSON.stringify(D)); } catch (e) { toast('This ' + DEV + ' would not save that change. Make a backup from Settings.'); }
 }
 navigator.storage?.persist?.().catch(() => {});
 addEventListener('storage', e => { if (e.key === SAVE && e.newValue) { D = clean(JSON.parse(e.newValue)); draw(true); } });
@@ -230,13 +236,15 @@ function drawHome() {
     : '<p>Tap the Share button in Safari, then <b>Add to Home Screen</b>. Open it from the new icon and add your books there.</p><p class="soft small">Books added here in Safari stay in Safari. They won’t show up in the app.</p>'}<button class="link" data-do="skip">${ANDROID ? 'Not now' : 'Just look around'}</button></div>`;
   const reading = now.length ? now.map(([id, b]) => `<article class="now" data-id="${esc(id)}">${coverBtn(id, b)}<div><h2><button class="tt" data-open="${esc(id)}">${esc(b.title)}</button></h2><p class="soft">${esc(b.author)}</p>${b.series ? `<p class="soft small">${esc(inSeries(b))}</p>` : ''}${progLine(b)}${forecast(id, b) ? `<p class="soft small">${forecast(id, b)}</p>` : ''}<div class="row"><button class="go" data-log="${esc(id)}">Update progress</button><button class="icon" data-nowmore="${esc(id)}" aria-label="More for ${esc(b.title)}">•••</button>${D.session?.id === id ? '<button data-do="stop">Stop <span class="clock"></span></button>' : `<button data-timer="${esc(id)}">Start timer</button>`}<button data-done>Finished</button></div></div></article>`).join('') + '<button class="link" data-do="nowbooks" style="margin-top:14px">Choose books for this page</button>'
     : open.length ? `<div class="panel empty"><h2>No books on this page</h2><p class="soft">You’re reading ${plural(open.length, 'book')}. Pick what shows up here.</p><button class="go" data-do="nowbooks">Choose books</button></div>`
-    : `<div class="panel empty"><h2>${B.length ? 'Nothing open right now' : 'Start with the book you’re reading'}</h2>${B.length ? '' : '<p class="soft">Quick start takes a minute: tap books you’ve loved and get recommendations. Or search for a book, or bring your history over from Goodreads.</p>'}<div class="row">${B.length ? '' : '<button class="go" data-do="quickstart">Quick start</button>'}<button ${B.length ? 'class="go" ' : ''}data-do="add">${B.length ? 'Add a book' : 'Find a book'}</button>${B.length ? '' : '<button data-do="guide">Bring in my Goodreads</button>'}</div></div>`;
+    : `<div class="panel empty"><h2>${B.length ? 'Nothing open right now' : 'Start with the book you’re reading'}</h2>${B.length ? '' : '<p class="soft">Quick start takes a minute: tap books you’ve loved and get recommendations. Or search for a book, or bring your history over from Goodreads.</p>'}<div class="row">${B.length ? '' : '<button class="go" data-do="quickstart">Quick start</button>'}<button ${B.length ? 'class="go" ' : ''}data-do="add">${B.length ? 'Add a book' : 'Find a book'}</button>${B.length ? '' : '<button data-do="guide">Bring in my Goodreads</button>'}</div>${B.length ? '' : '<button class="link" data-do="haveit">I already use Between Pages</button>'}</div>`;
   const toStart = B.filter(([, b]) => (b.status === 'owned' || b.status === 'want') && !waiting(b)), nexts = seriesList().filter(s => s.next && s.done).slice(0, 3);
-  put($('home'), install + (broken ? '<div class="nudge"><p>Your saved books couldn’t be read, so Between Pages is not saving over them. Close the app and open it again.</p></div>' : '') + (install && !B.length ? '' : checkIn(now) + reading) + (D.guide ? `<div class="nudge"><p>You’re on step ${D.guide.step + 1} of ${GUIDE[D.guide.path].length} of bringing in your Goodreads.</p><div class="row"><button class="go" data-do="guide">Pick up where I left off</button><button class="link" data-do="unguide">Never mind</button></div></div>` : '') + nudges(B)
-    + (B.length ? streakBlock() + comingSoon(B) : '')
+  put($('home'), '<div class="lead">' + movedCard() + install + (broken ? '<div class="nudge"><p>Your saved books couldn’t be read, so Between Pages is not saving over them. Close the app and open it again.</p></div>' : '') + (install && !B.length ? '' : checkIn(now) + reading) + (D.guide ? `<div class="nudge"><p>You’re on step ${D.guide.step + 1} of ${GUIDE[D.guide.path].length} of bringing in your Goodreads.</p><div class="row"><button class="go" data-do="guide">Pick up where I left off</button><button class="link" data-do="unguide">Never mind</button></div></div>` : '') + nudges(B)
+    + '</div><div class="side">' + (B.length ? streakBlock() + comingSoon(B) : '')
     + (B.length ? `<section class="block"><h2>${Y} goal</h2><div class="panel goal">${goal ? `<div class="sw"><p><b>${done}</b> of ${plural(goal, 'book')}</p><button data-do="goal">Change</button></div><div class="bar"><i style="width:${Math.min(100, done / goal * 100)}%"></i></div><p class="soft">${pace(done, goal)}</p>` : `<p>${done ? 'You’ve finished ' + plural(done, 'book') + ' this year.' : 'How many books do you want to read this year?'}</p>`}${goal ? '' : '<div><button data-do="goal">Set a goal</button></div>'}</div></section>` : '')
     + (nexts.length ? `<section class="block"><h2>Next in your series</h2><div style="display:grid;gap:14px">${nexts.map(s => nextRow(s)).join('')}</div></section>` : '')
-    + (toStart.length ? `<section class="block"><h2>Waiting on your shelf</h2><div class="strip">${toStart.slice(0, 15).map(([id, b]) => coverBtn(id, b)).join('')}</div><div class="row"><button class="go" data-do="pick">Pick my next read</button><button data-do="wheel">Spin the wheel</button></div></section>` : '') + recsStrip());
+    + '</div><div class="rest">'
+    + (toStart.length ? `<section class="block"><h2>Waiting on your shelf</h2><div class="strip">${toStart.slice(0, 15).map(([id, b]) => coverBtn(id, b)).join('')}</div><div class="row"><button class="go" data-do="pick">Pick my next read</button><button data-do="wheel">Spin the wheel</button></div></section>` : '') + recsStrip() + '</div>');
+  $('home').classList.toggle('bare', !B.length);
   tick();
 }
 function pace(done, goal) {
@@ -255,7 +263,7 @@ function nudges(B) {
   for (const [id, b] of B) if (b.release && !waiting(b) && ['want', 'owned'].includes(b.status)) L.unshift(`<div class="nudge" data-id="${esc(id)}"><p><b>${esc(b.title)}</b> is out${daysTo(b.release) ? '' : ' today'}.</p><div class="row"><button class="go" data-n="reading">Start it</button><button data-n="own">I have it</button><button class="link" data-n="seen">Not yet</button></div></div>`);
   const last = Math.max(0, ...B.map(([, b]) => b.touched));
   if (B.length && !B.some(([, b]) => b.status === 'reading') && now - last >= WEEK && now > D.snooze) L.push(`<div class="nudge"><p>No updates in ${ago(last)} days. Reading anything new?</p><div class="row"><button class="go" data-do="add">Add a book</button><button class="link" data-n="quiet">Ask me next week</button></div></div>`);
-  if (!D.owner && B.length >= 5 && D.changes >= 10 && now - D.backedUp > 30 * DAY && now > D.snooze) L.push(`<div class="nudge"><p>Your books live only on this phone. Save a backup copy?</p><div class="row"><button class="go" data-do="backup">Back up now</button><button class="link" data-n="quiet">Ask me next week</button></div></div>`);
+  if (!D.owner && B.length >= 5 && D.changes >= 10 && now - D.backedUp > 30 * DAY && now > D.snooze) L.push(`<div class="nudge"><p>Your books live only on this ${DEV}. Save a backup copy?</p><div class="row"><button class="go" data-do="backup">Back up now</button><button class="link" data-n="quiet">Ask me next week</button></div></div>`);
   if (+today().slice(8) <= 7 && D.recap !== today().slice(0, 7) && monthHas(lastMonth())) L.unshift(`<div class="nudge"><p>Your ${monthName(lastMonth())} in books is ready.</p><div class="row"><button class="go" data-do="recap">See it</button><button class="link" data-do="norecap">Not now</button></div></div>`);
   return L.slice(0, 3).join('') + (L.length > 3 ? `<p class="soft small" style="margin-top:10px">${L.length - 3} more after these.</p>` : '');
 }
@@ -432,19 +440,20 @@ function settings() {
   sheet(`<div class="bh" style="grid-template-columns:minmax(0,1fr) auto"><h2>Settings</h2><button class="go" data-do="close">Done</button></div>
   <label>Your name<input id="nm" maxlength="30" autocomplete="off" value="${esc(D.name)}"></label>
   <div><h3>Color</h3>${themePicker()}</div>
-  <div class="set"><h3>Account</h3><p class="soft">${D.owner ? 'Your library is backed up online. Sign in on another phone to get it there.' : 'Free and optional. Backs up your library, and lets you post reviews and follow readers.'}</p><button data-do="readers">${D.owner ? 'Open my account' : 'Set up an account'}</button></div>
+  <div class="set"><h3>Account</h3><p class="soft">${D.owner ? 'Your library is backed up online. Sign in on any phone or computer to get it there.' : 'Free and optional. Backs up your library, and lets you post reviews and follow readers.'}</p><button data-do="readers">${D.owner ? 'Open my account' : 'Set up an account'}</button></div>
   <div class="set"><h3>Bring in your books</h3><p class="soft">Copies your Goodreads history, ratings and reviews included. StoryGraph files work too, and so do Goodreads-style files from Fable or Audible export tools.</p><div class="row"><button data-do="guide">Show me how</button><button data-do="import">I have the file</button></div></div>
-  <div class="set"><h3>Backup file</h3><p class="soft">${D.owner ? 'An extra copy you keep yourself.' : 'Your books are only on this phone. Keep a copy in ' + (ANDROID ? 'Google Drive' : 'Files or iCloud Drive') + ' before you switch phones or delete the app.'} ${D.backedUp ? 'Last saved ' + new Date(D.backedUp).toLocaleDateString() + '.' : 'None saved yet.'}</p><div class="row"><button data-do="backup">Back up</button><button data-do="restore">Restore from a file</button></div></div>
-  <div class="set"><h3>Weekly reminder</h3><p class="soft">Puts a Sunday 7 PM nudge in your phone’s calendar.</p><a class="btn" href="reminder.ics">Add the reminder</a></div>
+  <div class="set"><h3>Backup file</h3><p class="soft">${D.owner ? 'An extra copy you keep yourself.' : 'Your books are only on this ' + DEV + '. ' + (isPhone ? 'Keep a copy in ' + (ANDROID ? 'Google Drive' : 'Files or iCloud Drive') + ' before you switch phones or delete the app.' : 'Keep a copy somewhere safe.')} ${D.backedUp ? 'Last saved ' + new Date(D.backedUp).toLocaleDateString() + '.' : 'None saved yet.'}</p><div class="row"><button data-do="backup">Back up</button><button data-do="restore">Restore from a file</button></div></div>
+  <div class="set"><h3>Weekly reminder</h3><p class="soft">Puts a Sunday 7 PM nudge in your calendar.</p><a class="btn" href="reminder.ics">Add the reminder</a></div>
+  ${!isPhone && installEvent ? '<div class="set"><h3>Install on this computer</h3><p class="soft">Opens in its own window, like any other app.</p><button data-do="install">Install Between Pages</button></div>' : ''}
   <div class="set"><h3>Help and feedback</h3><div class="row"><button data-do="tour">See the tour</button><button data-do="quickstart">Quick start</button><button data-do="feedback">Send feedback</button></div></div>
-  <p class="soft small">Book details come from Open Library and Apple Books, which see what you search for. Without an account, your ratings, reviews and quotes never leave this phone.<br><a href="privacy.html" target="_blank" rel="noopener" style="color:inherit;display:inline-block;padding:10px 0">Privacy and community rules</a></p>`);
+  <p class="soft small">Book details come from Open Library and Apple Books, which see what you search for. Without an account, your ratings, reviews and quotes never leave this ${DEV}.<br><a href="privacy.html" target="_blank" rel="noopener" style="color:inherit;display:inline-block;padding:10px 0">Privacy and community rules</a></p>`);
   $('nm').onchange = e => { D.name = e.target.value.trim(); store(); draw(); };
 }
 $('gear').onclick = settings;
 
 /* ---------- Import guide ---------- */
 function guide() {
-  if (!D.guide) return sheet(`<div class="bh" style="grid-template-columns:minmax(0,1fr) auto"><h2>Bring in your Goodreads</h2><button data-do="close">Close</button></div><p class="soft">Four quick steps, about five minutes. You can leave and come back anytime.</p><div class="in2" style="padding:0"><button class="go big" data-path="phone">Do it on this phone</button><button class="big" data-path="computer">I’m near a computer<br><span class="soft small">Easiest if one is handy</span></button><button class="link" data-do="import">I already have the file</button></div>`);
+  if (!D.guide) return sheet(`<div class="bh" style="grid-template-columns:minmax(0,1fr) auto"><h2>Bring in your Goodreads</h2><button data-do="close">Close</button></div><p class="soft">Four quick steps, about five minutes. You can leave and come back anytime.</p><div class="in2" style="padding:0">${isPhone ? `<button class="go big" data-path="phone">Do it on this ${DEV}</button><button class="big" data-path="computer">I’m near a computer<br><span class="soft small">Easiest if one is handy</span></button>` : `<button class="go big" data-path="here">Start</button>`}<button class="link" data-do="import">I already have the file</button></div>`);
   const L = GUIDE[D.guide.path], i = D.guide.step, g = L[i], last = i === L.length - 1;
   sheet(`<div class="bh" style="grid-template-columns:minmax(0,1fr) auto"><div class="dots" role="img" aria-label="Step ${i + 1} of ${L.length}" style="align-self:center">${L.map((_, n) => `<i class="${n <= i ? 'r' : ''}"></i>`).join('')}</div><button data-do="close">Later</button></div>
   <div class="step"><h2>${g.h}</h2><p>${g.p}</p>${g.show ? `<div class="panel show">${g.show}</div>` : ''}${g.btn ? `<button class="go big" data-do="${g.btn[0]}">${g.btn[1]}</button>` : ''}${g.more ? `<p class="soft small">${g.more}</p>` : ''}</div>
@@ -570,7 +579,7 @@ function readAll(k) {
 }
 
 /* ---------- Start ---------- */
-const isPhone = ANDROID || /iPhone|iPad|iPod/.test(navigator.userAgent), installed = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+const isPhone = DEV !== 'computer', installed = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 let skipInstall = false, installEvent = null;
 // Android offers a real install button. iPhone has no such thing, so it gets written steps.
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvent = e; draw(); });

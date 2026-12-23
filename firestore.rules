@@ -30,8 +30,18 @@ service cloud.firestore {
       allow create, update: if admin() && u != me() && request.resource.data.keys().hasOnly(['user', 'at']) && text(request.resource.data.user, 20);
     }
 
+    // When each account was made, for the owner's sign-up count. No one else can read it.
+    match /joins/{u} {
+      allow get: if on() && u == me() || admin();
+      allow list: if admin();
+      allow create: if on() && u == me() && request.resource.data.keys().hasOnly(['at']) && request.resource.data.at is timestamp && request.resource.data.at <= request.time;
+      allow delete: if on() && u == me();
+    }
+
     match /users/{u} {
-      allow read: if on();
+      allow get: if on();
+      // Finding people by name shows ten at a time. Only the owner can count everyone.
+      allow list: if admin() || (on() && request.query.limit <= 10);
       allow create: if on() && u == me() && okUser(request.resource.data) && !has(request.resource.data.username, words().names)
         && getAfter(/databases/$(db)/documents/usernames/$(request.resource.data.username)).data.uid == me();
       allow update: if on() && u == me() && okUser(request.resource.data) && request.resource.data.username == resource.data.username;

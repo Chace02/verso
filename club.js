@@ -111,7 +111,7 @@ function feedbackTab() {
   return (P.fbSent ? `<div class="panel empty" role="status"><h2>Your feedback has been noted!</h2><p class="soft">${P.fbSent === 'bug' ? 'Thanks for reporting it.' : 'It’s on the board below, where other readers can vote for it.'} You’ll get a notification if there’s an answer.</p><button data-fbmore>Send something else</button></div>` : `<form id="fbf" class="in2"><div class="two seg" role="group" aria-label="Type"><button type="button" data-fk="idea" aria-pressed="true">Idea</button><button type="button" data-fk="bug" aria-pressed="false">Report a bug</button></div><label class="lab"><span id="fbl">What should Between Pages do?</span><textarea id="fbt" rows="3" maxlength="1000"></textarea></label><p id="fbn" class="soft small">Ideas are public, so other readers can vote for them.</p><p id="fbe" role="alert"></p><div><button class="go">Send</button></div></form>`) + `
   ${bugs.length ? `<section class="block"><h2>${P.admin ? 'Bug reports' : 'Your bug reports'}</h2>${bugs.map(card).join('')}</section>` : ''}<section class="block"><h2>Ideas</h2>${ideas.map(card).join('') || '<p class="soft">No ideas yet. Yours could be the first.</p>'}</section>${P.admin ? `<section class="block"><h2>Banned accounts</h2>${(P.bans || []).map(b => `<div class="person"><span>@${esc(b.user || b.id)}</span><button data-unban="${esc(b.id)}">Unban</button></div>`).join('') || '<p class="soft">None.</p>'}</section>` : ''}`;
 }
-const deviceInfo = () => clip(`Version 21, ${installed ? 'installed app' : 'browser'}, ${innerWidth}x${innerHeight}, ${navigator.userAgent}`, 290);
+const deviceInfo = () => clip(`Version 22, ${installed ? 'installed app' : 'browser'}, ${innerWidth}x${innerHeight}, ${navigator.userAgent}`, 290);
 function answerSheet(x) {
   sheet(`<form id="fa" class="step" style="min-height:0">${sheetTop('Answer')}<p class="rt">${esc(x.text)}</p><label class="lab">Status<select id="fa1">${opts({ '': 'None', ...(x.kind === 'idea' ? FST : BST) }, x.status)}</select></label><label class="lab">Reply, if you want<textarea id="fa2" rows="3" maxlength="500">${esc(x.answer)}</textarea></label><div class="row"><button class="go">Save</button></div></form>`);
   $('fa').onsubmit = e => { e.preventDefault(); const status = $('fa1').value, answer = $('fa2').value.trim(); $('sheet').close(); act(async () => { await F.updateDoc(ref('feedback', x.id), { status, answer, answered: F.serverTimestamp() }); Object.assign(x, { status, answer }); }, 'Saved.'); };
@@ -126,6 +126,18 @@ function sendFeedback() {
   sheet(`<div class="step" style="min-height:0">${sheetTop('Send feedback')}<p>With a free account you can post ideas, vote on other people’s and report bugs right here.</p><button class="go big" data-do="readers">Set up an account</button><p class="soft">Or email <a style="color:inherit" href="mailto:${CONTACT}?subject=Between%20Pages%20feedback">${CONTACT}</a>.</p></div>`);
 }
 
+/* ---------- Sign-ups, shown only to the app's owner. The rules refuse this to everyone else. ---------- */
+const loadSignups = () => once('ups', async () => {
+  const n = q => F.getCount(q).then(x => x.data().count), day = noon(today()).setHours(0, 0, 0, 0), since = d => n(F.query(col('joins'), F.where('at', '>=', new Date(day - d * DAY))));
+  const [total, d1, d7, d30] = await Promise.all([n(col('users')), since(0), since(6), since(29)]); return { total, d1, d7, d30 };
+});
+function signupsBlock() {
+  if (!P.admin) return '';
+  if (!P.ups) { loadSignups(); return '<section class="block"><h2>Sign-ups</h2><div class="panel"><p class="soft">Counting…</p></div></section>'; }
+  if (P.ups.total == null) return '<section class="block"><h2>Sign-ups</h2><div class="panel"><p class="soft">The count didn’t load. Open this page again in a minute.</p></div></section>';
+  const u = P.ups; return `<section class="block"><h2>Sign-ups</h2><div class="panel"><div class="figs ups"><div><b>${u.total}</b>${u.total === 1 ? 'reader' : 'readers'}</div><div><b>${u.d1}</b>today</div><div><b>${u.d7}</b>last 7 days</div><div><b>${u.d30}</b>last 30 days</div></div><p class="soft small" style="margin-top:14px">Only you can see this.</p></div></section>`;
+}
+
 /* ---------- Taps ---------- */
 Object.assign(SOCIAL, { newclub: newClub, suggestbook: suggestBook, feedback: sendFeedback, notescur: () => contentNotes(D.books[cur]), notespage: () => contentNotes(P.page.b) });
 $('v-readers').addEventListener('click', e => {
@@ -136,7 +148,7 @@ $('v-readers').addEventListener('click', e => {
   const s = p?.sugs?.find(x => x.id === t.closest('[data-sug]')?.dataset.sug);
   if (s && 'vote' in d) act(async () => { need(); const v = p.votes.find(x => x.uid === user.uid), id = p.gid + '_' + user.uid; if (v?.sid === s.id) { await F.deleteDoc(ref('votes', id)); p.votes = p.votes.filter(x => x !== v); } else { const n = { gid: p.gid, uid: user.uid, sid: s.id, at: F.serverTimestamp() }; await F.setDoc(ref('votes', id), n); p.votes = [...p.votes.filter(x => x !== v), n]; } });
   if (s && 'next' in d) nextBook(s); if (s && 'sugdel' in d) act(async () => { await F.deleteDoc(ref('suggest', s.id)); p.sugs = p.sugs.filter(x => x !== s); });
-  if (d.fk) { for (const x of t.parentElement.children) x.setAttribute('aria-pressed', x === t); const bug = d.fk === 'bug'; $('fbl').textContent = bug ? 'What happened, and what did you expect?' : 'What should Between Pages do?'; $('fbn').textContent = bug ? 'Only the app’s owner sees this. Your phone type and screen size are included to help track it down.' : 'Ideas are public, so other readers can vote for them.'; }
+  if (d.fk) { for (const x of t.parentElement.children) x.setAttribute('aria-pressed', x === t); const bug = d.fk === 'bug'; $('fbl').textContent = bug ? 'What happened, and what did you expect?' : 'What should Between Pages do?'; $('fbn').textContent = bug ? 'Only the app’s owner sees this. Your device type and screen size are included to help track it down.' : 'Ideas are public, so other readers can vote for them.'; }
   if (d.unban) act(async () => { await F.deleteDoc(ref('banned', d.unban)); P.bans = P.bans.filter(b => b.id !== d.unban); }, 'Unbanned.');
   if ('fbmore' in d) { P.fbSent = ''; draw(); }
   const x = P.fb?.find(y => y.id === t.closest('[data-fb]')?.dataset.fb); if (!x) return;

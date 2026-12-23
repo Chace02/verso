@@ -1,6 +1,6 @@
 /* circle.js: likes, replies, activity, buddy reads, challenges, lists and invite links.
    Needs an account, except opening a shared list. firestore.rules checks everything again on the server. */
-const HOME = location.origin + location.pathname.replace(/[^/]*$/, '');
+const HOME = MOVED ? NEWHOME + 'app/' : location.origin + location.pathname.replace(/[^/]*$/, '');
 const HEART = '<svg viewBox="0 0 24 24"><path d="M12 20s-7.500-4.600-7.500-10A4.300 4.300 0 0112 7.200 4.300 4.300 0 0119.500 10c0 5.400-7.500 10-7.500 10z"/></svg>', TALK = '<svg viewBox="0 0 24 24"><path d="M4 5h16v11H10l-4.500 3.500V16H4z"/></svg>';
 const okId = s => /^[A-Za-z0-9]{10,40}$/.test(s || '') ? s : '', okName = s => /^[a-z0-9_]{3,20}$/.test(s || '') ? s : '';
 const need = () => { if (!verified()) throw { code: 'permission-denied' }; };

@@ -171,7 +171,7 @@ async function scan() {
     if (!$('cv')) return st.getTracks().forEach(t => t.stop());
     stopCamera(); camera = st; $('cv').srcObject = st; await $('cv').play().catch(() => {});
     await getReader();
-  } catch (e) { if ($('cs')) $('cs').textContent = camera ? 'The scanner didn’t load. Check your connection and try again.' : 'Between Pages can’t use the camera. Allow it when your phone asks, or use a photo instead.'; return; }
+  } catch (e) { if ($('cs')) $('cs').textContent = camera ? 'The scanner didn’t load. Check your connection and try again.' : 'Between Pages can’t use the camera. Allow it when you’re asked, or use a photo instead.'; return; }
   const c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true });
   while (camera && $('cv')) {
     const v = $('cv');
@@ -276,7 +276,7 @@ function caption(b, y) {
 let shareOpts = { review: false, spice: true };
 async function shareSheet(kind, id) {
   const qb = kind === 'quote' && D.books[id.id], qq = qb && qb.quotes[id.i], b = kind === 'book' && D.books[id], can = b && [b.review && ['review', 'My review'], b.spice && ['spice', 'Spice']].filter(Boolean);
-  const html = img => `<div class="bh" style="grid-template-columns:minmax(0,1fr) auto"><h2>Share</h2><button data-do="close">Close</button></div><div class="card">${img}</div>${can?.length ? `<div class="row chips" style="justify-content:center">${can.map(([k, t]) => `<button data-opt="${k}" aria-pressed="${shareOpts[k]}">${t}</button>`).join('')}</div>` : ''}<button class="go big" id="sh" disabled>Share the image</button><p class="soft small">Opens your phone’s share menu. Pick Instagram, Snapchat, Facebook, Messages or any app you have.</p><div class="row"><button id="shx">Post on X</button><button id="shc">Copy a caption</button></div>`;
+  const html = img => `<div class="bh" style="grid-template-columns:minmax(0,1fr) auto"><h2>Share</h2><button data-do="close">Close</button></div><div class="card">${img}</div>${can?.length ? `<div class="row chips" style="justify-content:center">${can.map(([k, t]) => `<button data-opt="${k}" aria-pressed="${shareOpts[k]}">${t}</button>`).join('')}</div>` : ''}<button class="go big" id="sh" disabled>Share the image</button><p class="soft small">Opens your share menu. Pick Instagram, Snapchat, Facebook, Messages or any app you have.</p><div class="row"><button id="shx">Post on X</button><button id="shc">Copy a caption</button></div>`;
   shareFile = null; sheet(html('<p class="soft">Making your image…</p>'));
   const wire = () => $('sb').querySelectorAll('[data-opt]').forEach(o => o.onclick = () => { shareOpts[o.dataset.opt] = !shareOpts[o.dataset.opt]; shareSheet(kind, id); }); wire();
   const c = qb ? await quoteCard(qb, qq) : b ? await bookCard(b, { ...shareOpts }) : await yearCard(id), blob = await new Promise(r => c.toBlob(r, 'image/png')); if (!$('sheet').open || !$('sh')) return;

@@ -4,7 +4,7 @@
 const FIREBASE = { apiKey: 'AIzaSyD1tGXCtAuqG_N9H7n_fgVY2JLQtKwzw0w', authDomain: 'verso-reading.firebaseapp.com', projectId: 'verso-reading', appId: '1:30245249010:web:ab30fdf10f6314caa4d56b' };
 const CONTACT = 'hidden@example.com', LOCAL = location.hostname === '127.0.0.1';
 let F = null, auth, db, user = null, me = null, booting = null, authReady = null;
-const P = { tab: 'feed', page: null, follows: null, requests: [], followers: [], blocks: null, feed: null, recent: null, match: null, same: null, likes: null, act: null, groups: null, lists: null, picks: null, fb: null, fvotes: null, admin: null, newF: false, gnotes: null, myfb: null, reports: null, allfb: null, link: null, fresh: 0, msg: '', mode: 'up' };
+const P = { tab: 'feed', page: null, follows: null, requests: [], followers: [], blocks: null, feed: null, recent: null, match: null, same: null, likes: null, act: null, groups: null, lists: null, picks: null, fb: null, fvotes: null, admin: null, newF: false, gnotes: null, myfb: null, reports: null, allfb: null, ups: null, link: null, fresh: 0, msg: '', mode: 'up' };
 
 const ref = (...p) => F.doc(db, ...p), col = (...p) => F.collection(db, ...p);
 const rows = async q => (await F.getDocs(q)).docs.map(d => ({ id: d.id, ...d.data() }));
@@ -19,11 +19,17 @@ function cloud() {
   })().catch(e => { booting = null; throw e; });
 }
 async function signedIn(u) {
-  const keep = P.page; user = u; me = null; Object.assign(P, { page: null, follows: null, requests: [], followers: [], blocks: null, feed: null, recent: null, match: null, same: null, found: null, q: '', likes: null, act: null, groups: null, lists: null, picks: null, fb: null, admin: null, newF: false, gnotes: null, myfb: null, reports: null, allfb: null }); if (keep?.lid) P.page = keep; dots();
+  const keep = P.page; user = u; me = null; Object.assign(P, { page: null, follows: null, requests: [], followers: [], blocks: null, feed: null, recent: null, match: null, same: null, found: null, q: '', likes: null, act: null, groups: null, lists: null, picks: null, fb: null, admin: null, newF: false, gnotes: null, myfb: null, reports: null, allfb: null, ups: null }); if (keep?.lid) P.page = keep; dots();
   try { u ? localStorage.setItem('verso-in', '1') : localStorage.removeItem('verso-in'); } catch (e) { }
   if (!u) return;
   const d = await F.getDoc(ref('users', u.uid)); me = d.exists() ? d.data() : null;
-  await claimPhone(); syncNow(); if (me) { loadActivity(); peekFeedback(); }
+  await claimPhone(); syncNow(); if (me) { noteJoin(); loadActivity(); peekFeedback(); }
+}
+// One private line per account saying when it was made. Only the app's owner can read them, for the sign-up count.
+async function noteJoin() {
+  const u = user; try { if (localStorage.getItem('verso-join') === u.uid) return; const r = ref('joins', u.uid);
+    if (!(await F.getDoc(r)).exists()) await F.setDoc(r, { at: new Date(Math.min(Date.now() - 6e4, Date.parse(u.metadata.creationTime) || Infinity)) });
+    localStorage.setItem('verso-join', u.uid); } catch (e) { }
 }
 const say = e => ({ 'auth/email-already-in-use': 'That email already has an account. Sign in instead.', 'auth/invalid-credential': 'That email and password don’t match.', 'auth/wrong-password': 'That password isn’t right.', 'auth/weak-password': 'Use a longer password, at least 8 characters.', 'auth/password-does-not-meet-requirements': 'Use a longer password, at least 8 characters.', 'auth/invalid-email': 'That email doesn’t look right.', 'auth/too-many-requests': 'Too many tries. Wait a few minutes and try again.', 'auth/network-request-failed': 'You’re offline. Try again once you’re connected.', 'resource-exhausted': 'Between Pages has reached today’s free limit. Your own library still works. Try this again tomorrow.', 'permission-denied': 'That isn’t allowed. If your account is new, confirm your email first.', unavailable: 'You’re offline. Try again once you’re connected.' })[e?.code] || 'That didn’t go through. Try again in a minute.';
 
@@ -37,7 +43,7 @@ const squeeze = async (s, C) => new Uint8Array(await new Response(new Blob([s]).
 // A phone that held someone else's library shouldn't mix two people's books
 async function claimPhone() {
   if (D.owner && D.owner !== user.uid && Object.keys(D.books).length) {
-    const ok = await ask('This phone has another account’s books', 'Switch to this account’s library? The other account’s books are backed up under that account and will be removed from this phone.', 'Switch libraries');
+    const ok = await ask('This ' + DEV + ' has another account’s books', 'Switch to this account’s library? The other account’s books are backed up under that account and will be removed from this ' + DEV + '.', 'Switch libraries');
     if (!ok) { await F.signOut(auth); return; }
     quiet = true; D = blank(); quiet = false;
   }
@@ -146,9 +152,9 @@ function drawReaders() {
     <section class="block"><h2>Latest reviews</h2>${cards(P.recent?.filter(r => !shown.has(r.id)), 'No public reviews yet. Yours could be the first.')}</section>`;
   } else {
     el.innerHTML = top + `<div class="prof">${face(me.username)}<div><h2>@${esc(me.username)}</h2><p class="soft">${me.private ? 'Private account' : 'Public account'}</p></div></div><form id="bf" class="in2"><label class="lab">About you<textarea id="bio" rows="2" maxlength="200" placeholder="What you like to read">${esc(me.bio)}</textarea></label><div><button>Save</button></div></form>
-    <div style="margin-top:20px"><button class="go big" data-do="invite">Invite a friend</button><p class="soft small" style="margin-top:8px">Sends a link that opens your profile, ready to follow.</p></div>${listsBlock()}
+    <div style="margin-top:20px"><button class="go big" data-do="invite">Invite a friend</button><p class="soft small" style="margin-top:8px">Sends a link that opens your profile, ready to follow.</p></div>${signupsBlock()}${listsBlock()}
     <div class="panel in2" style="padding:16px;margin-top:20px"><div class="sw"><span><b>Private account</b><br><span class="soft small">People ask to follow you, and only the ones you approve see your reviews.</span></span><button role="switch" aria-checked="${me.private}" aria-label="Private account" data-do="toggleprivate"></button></div></div>
-    <section class="block"><h2>Library backup</h2><p class="soft">${P.syncError ? esc(P.syncError) : D.cloudAt ? 'Last backed up ' + new Date(D.cloudAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + '.' : 'Backing up…'} Sign in on a new phone and your books come with you. Other readers never see your library.</p><div style="margin-top:10px"><button data-do="syncnow">Back up now</button></div></section>
+    <section class="block"><h2>Library backup</h2><p class="soft">${P.syncError ? esc(P.syncError) : D.cloudAt ? 'Last backed up ' + new Date(D.cloudAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + '.' : 'Backing up…'} Sign in on any phone or computer and your books come with you. Other readers never see your library.</p><div style="margin-top:10px"><button data-do="syncnow">Back up now</button></div></section>
     <section class="block"><h2>Following</h2>${P.follows.size ? [...P.follows.values()].map(f => personRow(f.to, f.toUser, f.ok ? '' : '<span class="soft small">Requested</span>')).join('') : '<p class="soft">No one yet.</p>'}</section>
     <section class="block"><h2>Followers</h2>${P.followers.length ? P.followers.map(f => personRow(f.from, f.fromUser, (P.follows.has(f.from) ? '' : followBtn(f.from, false, 'Follow back')) + `<button data-no="${esc(f.id)}">Remove</button>`)).join('') : '<p class="soft">No one yet.</p>'}</section>
     ${P.blocks.size ? `<section class="block"><h2>Blocked</h2>${[...P.blocks].map(([u, n]) => `<div class="person"><span>@${esc(n)}</span><button data-unblock="${esc(u)}">Unblock</button></div>`).join('')}</section>` : ''}
@@ -179,7 +185,7 @@ function nameForm(el) {
     try {
       if ((await F.getDoc(ref('usernames', n))).exists()) return $('um').textContent = 'That one is taken. Try another.';
       P.filter ||= (await F.getDoc(ref('config', 'filter'))).data(); if (await wordCheck(n) || new RegExp(P.filter.names).test(n)) return $('um').textContent = 'That username isn’t allowed. Try another.';
-      const p = { username: n, bio: '', private: $('upv').getAttribute('aria-checked') === 'true' }, b = F.writeBatch(db); b.set(ref('usernames', n), { uid: user.uid }); b.set(ref('users', user.uid), p); await b.commit(); me = p; P.tab = 'discover'; P.groups = []; loadGroups().catch(() => {}); $('readers').innerHTML = ''; draw();
+      const p = { username: n, bio: '', private: $('upv').getAttribute('aria-checked') === 'true' }, b = F.writeBatch(db); b.set(ref('usernames', n), { uid: user.uid }); b.set(ref('users', user.uid), p); await b.commit(); me = p; noteJoin(); P.tab = 'discover'; P.groups = []; loadGroups().catch(() => {}); $('readers').innerHTML = ''; draw();
     } catch (x) { $('um').textContent = say(x); }
   };
 }
@@ -273,7 +279,7 @@ async function setPrivate(v) {
   }, v ? 'Your account is private.' : 'Your account is public.');
 }
 function deleteAccount() {
-  sheet(`<form id="dq" class="step" style="min-height:0"><h2>Delete your account?</h2><p>This removes your reviews, follows, username and online backup for good. The books on this phone stay here.</p>${passField('dp', 'Your password', 'current-password')}<p id="dm" role="alert"></p><div class="row"><button class="go">Delete account</button><button type="button" data-do="close">Cancel</button></div></form>`);
+  sheet(`<form id="dq" class="step" style="min-height:0"><h2>Delete your account?</h2><p>This removes your reviews, follows, username and online backup for good. The books on this ${DEV} stay here.</p>${passField('dp', 'Your password', 'current-password')}<p id="dm" role="alert"></p><div class="row"><button class="go">Delete account</button><button type="button" data-do="close">Cancel</button></div></form>`);
   $('dq').onsubmit = async e => {
     e.preventDefault(); const u = user, uid = u.uid, go1 = $('dq').querySelector('.go'); go1.disabled = true;
     try {
@@ -285,12 +291,18 @@ function deleteAccount() {
       for (const g of await mine('groups')) await wipeGroup(g.id);
       L.unshift(...(await mine('likes', 'to')).map(r => ['likes', r.id]), ...(await mine('replies', 'to')).map(r => ['replies', r.id]), ...(await mine('lists')).map(r => ['lists', r.id]), ...(await mine('notes')).map(r => ['notes', r.id]), ...(await mine('suggest')).map(r => ['suggest', r.id]), ...(await mine('votes')).map(r => ['votes', r.id]), ...(await mine('cnotes')).map(r => ['cnotes', r.id]), ...(await mine('feedback')).map(r => ['feedback', r.id]), ...(await mine('fvotes')).map(r => ['fvotes', r.id]), ...(await mine('members')).map(r => ['members', r.id]));
       for (let i = 0; i < L.length; i += 200) { const b = F.writeBatch(db); L.slice(i, i + 200).forEach(p => b.delete(ref(...p))); await b.commit(); }
-      const b = F.writeBatch(db); if (me) b.delete(ref('usernames', me.username)); b.delete(ref('users', uid)); await b.commit(); await F.deleteUser(u);
+      const b = F.writeBatch(db); if (me) b.delete(ref('usernames', me.username)); b.delete(ref('users', uid)); b.delete(ref('joins', uid)); await b.commit(); await F.deleteUser(u);
       for (const [id, x] of all()) if (x.shared) D.books[id] = { ...x, shared: false }; Object.assign(D, { owner: '', cloudAt: 0, outbox: {} }); store(); $('sheet').close(); toast('Your account was deleted.');
     } catch (x) { if ($('dm')) $('dm').textContent = say(x); go1.disabled = false; }
   };
 }
 const SOCIAL = {
+  move: () => { mvStep = 0; moveSheet(); }, movenext: () => { mvStep++; moveSheet(); }, moveback: () => { mvStep--; moveSheet(); },
+  movelater: () => { try { localStorage.setItem('verso-later', Date.now() + 3 * DAY); } catch (e) { } draw(); },
+  moveaccount: () => { $('sheet').close(); go('readers'); toast('Make an account, then come back to Now and tap Move my books.'); },
+  movefile: async () => { const was = D.backedUp; await backup(); if (D.backedUp !== was) { mvFile = true; mvStep = 1; moveSheet(); } },
+  movecopy: async () => { try { await navigator.clipboard.writeText(NEWHOME + 'app/'); toast('Copied. Now paste it in Safari.'); } catch (e) { toast('Type this into Safari: betweenpages.web.app/app'); } },
+  haveit: haveIt, havesign: () => { $('sheet').close(); P.mode = 'in'; $('readers').innerHTML = ''; go('readers'); }, havefile: () => { $('sheet').close(); choose(restore); },
   readers: () => { $('dlg').close(); $('sheet').close(); if (authReady === false) authReady = null; go('readers'); },
   signinmode: () => { P.mode = 'in'; $('readers').innerHTML = ''; draw(); }, signupmode: () => { P.mode = 'up'; $('readers').innerHTML = ''; draw(); },
   forgot: () => {
@@ -302,7 +314,7 @@ const SOCIAL = {
       $('fb').onclick = () => { $('sheet').close(); SOCIAL.signinmode(); $('ae').value = m; };
     };
   },
-  signout: async () => { if (D.dirty) await syncNow(); await F.signOut(auth); $('readers').innerHTML = ''; toast('Signed out. Your books are still on this phone.'); },
+  signout: async () => { if (D.dirty) await syncNow(); await F.signOut(auth); $('readers').innerHTML = ''; toast('Signed out. Your books are still on this ' + DEV + '.'); },
   sendmail: () => act(() => F.sendEmailVerification(user), 'Sent. Check your spam folder too.'),
   checkmail: () => act(async () => { await user.reload(); if (!user.emailVerified) return toast('Not confirmed yet. Tap the link in the email first.'); await user.getIdToken(true); toast('Confirmed. You can post and follow now.'); syncNow(); }),
   syncnow: () => { D.dirty = true; syncNow().then(() => toast(P.syncError || 'Backed up.')); }, deleteaccount: deleteAccount, toggleprivate: () => setPrivate(!me.private),
