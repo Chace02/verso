@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Between Pages: a free reading log</title>
+<meta name="description" content="Track what you're reading, rate it to the quarter star, and share reviews with friends. Free on iPhone, Android, Mac and Windows.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#07382b">
+<link rel="canonical" href="https://betweenpages.web.app/">
+<meta property="og:title" content="Between Pages">
+<meta property="og:description" content="A free reading log for your phone and computer.">
+<meta property="og:image" content="https://betweenpages.web.app/share.png">
+<meta property="og:url" content="https://betweenpages.web.app/">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="app/icon-180.png">
+<link rel="apple-touch-icon" href="app/icon-180.png">
+<link rel="preload" href="app/gloock.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="home.css">
+</head>
+<body>
+<header class="top"><span class="brand"><img src="app/between-pages-192.png" width="40" height="40" alt="">Between Pages</span><a class="btn" href="app/">Open the app</a></header>
+<main>
+  <section class="hero">
+    <div><h1>Remember every book you read.</h1>
+    <p class="big">Log what you’re reading, rate it down to the quarter star, and see what your friends thought of it.</p>
+    <a class="btn go" href="app/" id="cta">Start your log</a>
+    <p class="soft">Free on iPhone, Android, Mac and Windows. No ads.</p></div>
+    <div class="shots"><img class="desk" src="desk.png" width="1280" height="820" alt="Between Pages on a computer, showing books in progress, a reading streak and a yearly goal"><img class="hand" src="hand.png" width="390" height="780" alt="The same library on a phone"></div>
+  </section>
+
+  <section class="does">
+    <article><h2>Everything you’re reading, in one place</h2><p>Kindle, Audible, Libby or paper. Update your page or percent, time a session, and keep a streak going.</p></article>
+    <article><h2>Bring your Goodreads history</h2><p>Your books, ratings and reviews come across from an export file. StoryGraph files work too.</p></article>
+    <article><h2>Find the next one</h2><p>Get recommendations from the books you rated highly, or spin the wheel and let it pick from your shelf.</p></article>
+    <article><h2>Read with other people</h2><p>Follow friends, post reviews, start a buddy read or run a book club. Go private anytime.</p></article>
+  </section>
+
+  <section class="get" id="get">
+    <h2>Put it on your phone or computer</h2>
+    <p class="soft">There’s nothing to download from a store. Open Between Pages in the browser named below and add it from there.</p>
+    <div class="ways">
+      <article data-dev="iphone"><h3>iPhone or iPad</h3><ol><li>Open Between Pages in <b>Safari</b>.</li><li>Tap <b>Share</b>.</li><li>Tap <b>Add to Home Screen</b>.</li></ol></article>
+      <article data-dev="android"><h3>Android</h3><ol><li>Open Between Pages in <b>Chrome</b>.</li><li>Tap <b>Install</b> on the first screen.</li></ol></article>
+      <article data-dev="computer"><h3>Mac or Windows</h3><ol><li>Open Between Pages in <b>Chrome</b> or <b>Edge</b>.</li><li>Click the install icon in the address bar.</li></ol><p class="soft">On a Mac with Safari, choose File, then Add to Dock. Or just use it in a tab.</p></article>
+    </div>
+    <a class="btn go" href="app/">Open Between Pages</a>
+  </section>
+
+  <section class="ask">
+    <h2>Good to know</h2>
+    <details><summary>Do I need an account?</summary><p>No. Without one, your books stay on the device you’re using. A free account backs them up, keeps every device in step, and lets you follow people and post reviews.</p></details>
+    <details><summary>Is it really free?</summary><p>Yes. It’s a personal project with no ads and nothing to buy.</p></details>
+    <details><summary>Who can see what I read?</summary><p>Nobody, unless you post a review or join a group. <a href="app/privacy.html">Read the privacy page</a>.</p></details>
+  </section>
+</main>
+<footer><p><a href="app/privacy.html">Privacy, community rules and contact</a></p></footer>
+<script>
+  // Points out the right steps for this device, and says "Open" to people who already have books here
+  const u = navigator.userAgent, dev = /Android/i.test(u) ? 'android' : /iPhone|iPad|iPod/.test(u) || (/Macintosh/.test(u) && navigator.maxTouchPoints > 1) ? 'iphone' : 'computer';
+  document.querySelector('[data-dev=' + dev + ']').classList.add('mine');
+  try { if (Object.keys(JSON.parse(localStorage.getItem('verso')).books).length) document.getElementById('cta').textContent = 'Open my books'; } catch (e) { }
+  // Links that carry a name or an invite go straight to the app
+  if (location.search || (location.hash.length > 1 && location.hash !== '#get')) location.replace('app/' + location.search + location.hash);
+</script>
+</body>
+</html>
