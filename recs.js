@@ -36,12 +36,16 @@ function rankRecs(found, L, B, nope = []) {
     if (!adult && /erotic|dark romance|stalk|bdsm/i.test(r.subj)) continue;
     if (!(W.ya > 0) && /juvenile|children/i.test(r.subj) && !/young adult|new adult/i.test(r.subj)) continue;
     const fit = gen.reduce((s, k) => s + (W[k] || 0) / top, 0) / Math.sqrt(gen.length + 1), avg = (r.avg * r.n + 3.8 * 20) / (r.n + 20);
-    const why = L.map(([, b]) => ({ b, k: (b.gen || []).filter(k => gen.includes(k)) })).sort((x, y) => (lastName(y.b.author) === a) - (lastName(x.b.author) === a) || y.k.length - x.k.length || y.b.rating - x.b.rating)[0];
+    const why = L.map(([, b]) => ({ b, k: (b.gen || []).filter(k => gen.includes(k)) })).sort((x, y) => (lastName(y.b.author) === a) - (lastName(x.b.author) === a) || y.k.length / Math.sqrt((y.b.gen || []).length || 1) - x.k.length / Math.sqrt((x.b.gen || []).length || 1) || y.b.rating - x.b.rating)[0];
     if (!why || (!good[a] && !why.k.length)) continue;
-    out.push({ r, a, s: fit * 2 + (avg - 3.8) * 1.6 + Math.log10(r.log + 10) * .25 + (good[a] ? .7 : 0), why: good[a] ? `You gave ${why.b.title} by the same author ${why.b.rating} stars.` : `Because you gave ${why.b.title} ${why.b.rating} stars. Also ${why.k.slice(0, 3).map(k => GEN[k][2]).join(', ').replace(/, ([^,]*)$/, ' and $1')}.` });
+    out.push({ r, a, fav: why.b.title, s: fit * 2 + (avg - 3.8) * 1.6 + Math.log10(r.log + 10) * .25 + (good[a] ? .7 : 0), why: good[a] ? `You gave ${why.b.title} by the same author ${why.b.rating} stars.` : `Because you gave ${why.b.title} ${why.b.rating} stars. Also ${why.k.slice(0, 3).map(k => GEN[k][2]).join(', ').replace(/, ([^,]*)$/, ' and $1')}.` });
   }
-  const per = {}, from = {}, pick = []; // a mix: no author twice too often, no single favorite behind everything
-  for (const x of out.sort((p, q) => q.s - p.s)) { if ((per[x.a] = (per[x.a] || 0) + 1) > (good[x.a] ? 2 : 1) || (from[x.why] = (from[x.why] || 0) + 1) > 4) continue; pick.push({ title: x.r.title, author: x.r.author, cover: x.r.cover, year: String(x.r.year), pages: x.r.pages, series: x.r.series, no: x.r.no, why: x.why }); if (pick.length === 14) break; }
+  // Take turns between favorites, best rated first, so one genre can't fill the list. No author more than twice.
+  const lanes = new Map(L.map(([, b]) => [b.title, []])), per = {}, pick = []; for (const x of out.sort((p, q) => q.s - p.s)) lanes.get(x.fav)?.push(x);
+  while (pick.length < 14 && [...lanes.values()].some(q => q.length)) for (const q of lanes.values()) {
+    let x; while ((x = q.shift()) && (per[x.a] || 0) >= (good[x.a] ? 2 : 1)); if (!x || pick.length === 14) continue;
+    per[x.a] = (per[x.a] || 0) + 1; pick.push({ title: x.r.title, author: x.r.author, cover: x.r.cover, year: String(x.r.year), pages: x.r.pages, series: x.r.series, no: x.r.no, why: x.why });
+  }
   return pick;
 }
 
