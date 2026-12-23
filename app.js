@@ -48,7 +48,7 @@ function tidy(b) {
     progress: num(+b.progress, 0, 100) || 0, started: date(b.started), finished: date(b.finished), reads: (Array.isArray(b.reads) ? b.reads : []).filter(date),
     added: +b.added || Date.now(), touched: +b.touched || Date.now(), snooze: +b.snooze || 0, looked: +b.looked || 0,
     release: date(b.release), moods: (Array.isArray(b.moods) ? b.moods : []).filter(m => typeof m === 'string' && m in MOODS), v: +b.v || 0,
-    shared: b.shared === true, spoiler: b.spoiler === true,
+    shared: b.shared === true, spoiler: b.spoiler === true, was: b.was && typeof b.was === 'object' ? { progress: num(+b.was.progress, 0, 100) || 0, page: num(+b.was.page, 0, 20000) || 0, pos: num(+b.was.pos, 0, 30000) || 0, finished: date(b.was.finished) } : null, // where you were before marking it finished
     page: num(+b.page, 0, 20000) || 0, pct: typeof b.pct === 'boolean' ? b.pct : null, hide: b.hide === true, len: num(+b.len, 0, 30000) || 0, pos: num(+b.pos, 0, 30000) || 0, shelves: (Array.isArray(b.shelves) ? b.shelves : []).map(x => txt(x, 30)).filter(Boolean).slice(0, 30),
     notes: (Array.isArray(b.notes) ? b.notes : []).filter(x => x && x.x).map(x => ({ x: txt(x.x, 1500), w: txt(x.w, 40), at: +x.at || 0 })).slice(-300), gen: (Array.isArray(b.gen) ? b.gen : []).filter(g => typeof g === 'string').map(g => txt(g, 20)).slice(0, 8) // page you're on, counts in percent, kept off the Now page
   };
@@ -93,13 +93,17 @@ const all = () => Object.entries(D.books);
 const same = h => all().find(([, b]) => bookKey(b) === bookKey(h));
 const rated = b => typeof b.rating === 'number';
 
-function save(id, patch, note) {
+function save(id, { again, ...patch }, note) {
   const old = D.books[id]; if (!old) return;
   const b = { ...old, ...patch, touched: Date.now() };
   if (patch.pages && b.page && b.status !== 'finished') b.progress = pctOf(b.page, b.pages);
   if (patch.status && patch.status !== old.status) {
     b.snooze = 0; b.hide = false;
-    if (b.status === 'reading') { b.started = b.started && old.status !== 'finished' ? b.started : today(); if (old.status === 'finished') { if (old.finished) b.reads = [...old.reads, old.finished]; b.finished = ''; b.progress = b.page = b.pos = 0; } }
+    // Finished today and changed back? That was a mistake, so return to the same page. Otherwise it's a reread.
+    const slip = b.status === 'reading' && old.status === 'finished' && old.was && old.finished === today() && !again;
+    if (slip) Object.assign(b, old.was);
+    else if (b.status === 'reading') { b.started = b.started && old.status !== 'finished' ? b.started : today(); if (old.status === 'finished') { if (old.finished) b.reads = [...old.reads, old.finished]; b.finished = ''; b.progress = b.page = b.pos = 0; } }
+    b.was = b.status === 'finished' && old.status === 'reading' ? { progress: old.progress, page: old.page, pos: old.pos, finished: old.finished } : null;
     if (b.status === 'finished') { b.finished = b.finished || today(); b.progress = 100; b.page = b.pages; b.pos = b.len; }
   }
   if ((patch.progress != null && patch.progress !== old.progress) || (patch.page != null && patch.page !== curPage(old)) || (patch.status === 'finished' && old.status === 'reading')) markDay();
@@ -136,7 +140,8 @@ document.addEventListener('load', e => { if (e.target.tagName === 'IMG' && e.tar
 const stars = b => `<span class="st" style="--p:${(b.rating || 0) * 20}%" role="img" aria-label="${rated(b) ? b.rating + ' stars' : 'Not rated'}">★★★★★</span>`;
 const opts = (o, v) => Object.entries(o).map(([k, t]) => `<option value="${esc(k)}"${k === String(v) ? ' selected' : ''}>${esc(t)}</option>`).join('');
 const srcOpts = v => opts({ '': 'Choose', ...Object.fromEntries([...new Set([...SRC, ...all().map(([, b]) => b.source).filter(Boolean)])].map(s => [s, s])), '+other': 'Somewhere else' }, v || '');
-const by = b => [b.author, b.series && b.series + (b.no ? ' ' + b.no : '')].filter(Boolean).join(', ');
+const inSeries = b => b.series && b.series + (b.no ? ' #' + b.no : '');
+const by = b => [b.author, inSeries(b)].filter(Boolean).join(', ');
 const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
 const statusBtns = '<button data-a="reading">Reading</button><button data-a="finished">Finished</button><button data-a="owned">Own it</button><button data-a="want">Want it</button><button data-a="stopped">Did not finish</button>';
 
@@ -154,7 +159,7 @@ function seriesList() {
     return { ...s, steps, done, next: steps.find(x => !x.own || !['finished', 'reading', 'stopped'].includes(x.own[1].status)) };
   }).sort((a, b) => Math.max(...b.mine.map(m => m[1].touched)) - Math.max(...a.mine.map(m => m[1].touched)));
 }
-const nextRow = s => { const n = s.next, b = n.own?.[1] || n.h; return `<div class="next" data-k="${esc(s.k)}">${n.own ? coverBtn(n.own[0], b) : coverPic(b)}<div><b>${esc(b.title)}</b><br><span class="soft small">Next in ${esc(s.name)}</span></div>${n.own ? `<button data-start="${esc(n.own[0])}">Start</button>` : '<button data-wantnext>Want it</button>'}</div>`; };
+const nextRow = (s, label = 'Next in ' + s.name) => { const n = s.next, b = n.own?.[1] || n.h; return `<div class="next" data-k="${esc(s.k)}">${n.own ? coverBtn(n.own[0], b) : coverPic(b)}<div><b>${esc(b.title)}</b><br><span class="soft small">${esc(label)}</span></div>${n.own ? `<button data-start="${esc(n.own[0])}">Start</button>` : '<button data-wantnext>Want it</button>'}</div>`; };
 
 /* Quietly fills in missing covers and series lists, one at a time so the free catalogs are not flooded */
 let filling = false; const tries = {}, deadCovers = new Set();
@@ -200,9 +205,13 @@ function go(v) {
   scrollTo(0, 0); draw(); if (v === 'add' && !hits.length) $('q').focus();
 }
 $('nav').onclick = e => { const b = e.target.closest('[data-v]'); if (b) { if (b.dataset.v === 'readers' && view === 'readers') P.page = null; go(b.dataset.v); } };
+// Leaves the screen alone when nothing changed, so covers don't blink
+function put(el, html) { if (el.shown !== html) el.innerHTML = el.shown = html; }
 function draw() {
   if (batching) return;
-  ({ home: drawHome, library: drawLibrary, add: () => { drawHits(); $('recs').innerHTML = hits.length ? '' : recsBlock(); }, year: drawYear, readers: () => drawReaders(), bell: () => drawBell() })[view]();
+  const rows = () => [...document.querySelectorAll('.view:not([hidden]) .strip')].map(e => [e.closest('section,article')?.querySelector('h2')?.textContent, e]), at = new Map(rows().map(([k, e]) => [k, e.scrollLeft]));
+  ({ home: drawHome, library: drawLibrary, add: () => { drawHits(); put($('recs'), hits.length ? '' : recsBlock()); }, year: drawYear, readers: () => drawReaders(), bell: () => drawBell() })[view]();
+  for (const [k, e] of rows()) if (at.get(k)) e.scrollLeft = at.get(k); // sideways rows stay where you left them
 }
 
 function drawHome() {
@@ -212,15 +221,16 @@ function drawHome() {
   const install = !isPhone || installed || skipInstall ? '' : `<div class="panel empty"><h2>Put Verso on your Home Screen</h2>${ANDROID
     ? (installEvent ? '<p>It opens like any other app and works offline.</p><button class="go" data-do="install">Install Verso</button>' : '<p>Tap the three dots in Chrome, then <b>Add to Home screen</b>. It opens like any other app and works offline.</p>')
     : '<p>Tap the Share button in Safari, then <b>Add to Home Screen</b>. Open it from the new icon and add your books there.</p><p class="soft small">Books added here in Safari stay in Safari. They won’t show up in the app.</p>'}<button class="link" data-do="skip">${ANDROID ? 'Not now' : 'Just look around'}</button></div>`;
-  const reading = now.length ? now.map(([id, b]) => `<article class="now" data-id="${esc(id)}">${coverBtn(id, b)}<div><h2><button class="tt" data-open="${esc(id)}">${esc(b.title)}</button></h2><p class="soft">${esc(by(b))}</p>${progLine(b)}${forecast(id, b) ? `<p class="soft small">${forecast(id, b)}</p>` : ''}<div class="row"><button class="go" data-log="${esc(id)}">Update progress</button><button class="icon" data-nowmore="${esc(id)}" aria-label="More for ${esc(b.title)}">•••</button>${D.session?.id === id ? '<button data-do="stop">Stop <span class="clock">' + clockText() + '</span></button>' : `<button data-timer="${esc(id)}">Start timer</button>`}<button data-done>Finished</button></div></div></article>`).join('') + '<button class="link" data-do="nowbooks" style="margin-top:14px">Choose books for this page</button>'
+  const reading = now.length ? now.map(([id, b]) => `<article class="now" data-id="${esc(id)}">${coverBtn(id, b)}<div><h2><button class="tt" data-open="${esc(id)}">${esc(b.title)}</button></h2><p class="soft">${esc(b.author)}</p>${b.series ? `<p class="soft small">${esc(inSeries(b))}</p>` : ''}${progLine(b)}${forecast(id, b) ? `<p class="soft small">${forecast(id, b)}</p>` : ''}<div class="row"><button class="go" data-log="${esc(id)}">Update progress</button><button class="icon" data-nowmore="${esc(id)}" aria-label="More for ${esc(b.title)}">•••</button>${D.session?.id === id ? '<button data-do="stop">Stop <span class="clock"></span></button>' : `<button data-timer="${esc(id)}">Start timer</button>`}<button data-done>Finished</button></div></div></article>`).join('') + '<button class="link" data-do="nowbooks" style="margin-top:14px">Choose books for this page</button>'
     : open.length ? `<div class="panel empty"><h2>No books on this page</h2><p class="soft">You’re reading ${plural(open.length, 'book')}. Pick what shows up here.</p><button class="go" data-do="nowbooks">Choose books</button></div>`
     : `<div class="panel empty"><h2>${B.length ? 'Nothing open right now' : 'Start with the book you’re reading'}</h2>${B.length ? '' : '<p class="soft">Quick start takes a minute: tap books you’ve loved and get recommendations. Or search for a book, or bring your history over from Goodreads.</p>'}<div class="row">${B.length ? '' : '<button class="go" data-do="quickstart">Quick start</button>'}<button ${B.length ? 'class="go" ' : ''}data-do="add">${B.length ? 'Add a book' : 'Find a book'}</button>${B.length ? '' : '<button data-do="guide">Bring in my Goodreads</button>'}</div></div>`;
   const toStart = B.filter(([, b]) => (b.status === 'owned' || b.status === 'want') && !waiting(b)), nexts = seriesList().filter(s => s.next && s.done).slice(0, 3);
-  $('home').innerHTML = install + (broken ? '<div class="nudge"><p>Your saved books couldn’t be read, so Verso is not saving over them. Close the app and open it again.</p></div>' : '') + (install && !B.length ? '' : checkIn(now) + reading) + (D.guide ? `<div class="nudge"><p>You’re on step ${D.guide.step + 1} of ${GUIDE[D.guide.path].length} of bringing in your Goodreads.</p><div class="row"><button class="go" data-do="guide">Pick up where I left off</button><button class="link" data-do="unguide">Never mind</button></div></div>` : '') + nudges(B)
+  put($('home'), install + (broken ? '<div class="nudge"><p>Your saved books couldn’t be read, so Verso is not saving over them. Close the app and open it again.</p></div>' : '') + (install && !B.length ? '' : checkIn(now) + reading) + (D.guide ? `<div class="nudge"><p>You’re on step ${D.guide.step + 1} of ${GUIDE[D.guide.path].length} of bringing in your Goodreads.</p><div class="row"><button class="go" data-do="guide">Pick up where I left off</button><button class="link" data-do="unguide">Never mind</button></div></div>` : '') + nudges(B)
     + (B.length ? streakBlock() + comingSoon(B) : '')
-    + (B.length ? `<section class="block"><h2>${Y} goal</h2><div class="panel goal">${goal ? `<p><b>${done}</b> of ${plural(goal, 'book')}</p><div class="bar"><i style="width:${Math.min(100, done / goal * 100)}%"></i></div><p class="soft">${pace(done, goal)}</p>` : `<p>${done ? 'You’ve finished ' + plural(done, 'book') + ' this year.' : 'How many books do you want to read this year?'}</p>`}<div><button data-do="goal">${goal ? 'Change goal' : 'Set a goal'}</button></div></div></section>` : '')
-    + (nexts.length ? `<section class="block"><h2>Next in your series</h2><div style="display:grid;gap:14px">${nexts.map(nextRow).join('')}</div></section>` : '')
-    + (toStart.length ? `<section class="block"><h2>Waiting on your shelf</h2><div class="strip">${toStart.slice(0, 15).map(([id, b]) => coverBtn(id, b)).join('')}</div><button class="go" data-do="pick">Pick my next read</button> <button data-do="wheel">Spin the wheel</button></section>` : '') + recsStrip();
+    + (B.length ? `<section class="block"><h2>${Y} goal</h2><div class="panel goal">${goal ? `<div class="sw"><p><b>${done}</b> of ${plural(goal, 'book')}</p><button data-do="goal">Change</button></div><div class="bar"><i style="width:${Math.min(100, done / goal * 100)}%"></i></div><p class="soft">${pace(done, goal)}</p>` : `<p>${done ? 'You’ve finished ' + plural(done, 'book') + ' this year.' : 'How many books do you want to read this year?'}</p>`}${goal ? '' : '<div><button data-do="goal">Set a goal</button></div>'}</div></section>` : '')
+    + (nexts.length ? `<section class="block"><h2>Next in your series</h2><div style="display:grid;gap:14px">${nexts.map(s => nextRow(s)).join('')}</div></section>` : '')
+    + (toStart.length ? `<section class="block"><h2>Waiting on your shelf</h2><div class="strip">${toStart.slice(0, 15).map(([id, b]) => coverBtn(id, b)).join('')}</div><div class="row"><button class="go" data-do="pick">Pick my next read</button><button data-do="wheel">Spin the wheel</button></div></section>` : '') + recsStrip());
+  tick();
 }
 function pace(done, goal) {
   if (done >= goal) return done > goal ? plural(done - goal, 'book') + ' past your goal.' : 'Goal reached.';
@@ -245,12 +255,12 @@ function nudges(B) {
 
 function drawLibrary() {
   const B = all(), n = s => B.filter(([, b]) => b.status === s).length, S = seriesList(), f = document.activeElement?.id;
-  $('tabs').innerHTML = [['all', 'All ' + B.length], ['series', 'Series ' + S.length], ...Object.entries(ST).map(([k, t]) => [k, t + ' ' + n(k)]), ...shelves().map(s => ['@' + s, s + ' ' + B.filter(([, b]) => b.shelves.includes(s)).length])].map(([k, t]) => `<button id="t-${esc(k)}" data-tab="${esc(k)}" aria-pressed="${tab === k}">${esc(t)}</button>`).join('');
+  $('tabs').innerHTML = [['all', 'All ' + B.length], ['series', 'Series ' + S.length], ...Object.entries(ST).filter(([k]) => n(k) || tab === k).map(([k, t]) => [k, t + ' ' + n(k)]), ...shelves().map(s => ['@' + s, s + ' ' + B.filter(([, b]) => b.shelves.includes(s)).length])].map(([k, t]) => `<button id="t-${esc(k)}" data-tab="${esc(k)}" aria-pressed="${tab === k}">${esc(t)}</button>`).join('');
   if (f?.startsWith('t-')) $(f)?.focus({ preventScroll: true });
   if (tab[0] === '@' && !shelves().includes(tab.slice(1))) { tab = 'all'; return drawLibrary(); }
   $('tools').hidden = tab === 'series' || !B.length; $('selb').hidden = tab === 'series' || !B.length;
   if (tab === 'series') {
-    $('list').innerHTML = S.map(s => `<article class="ser"><h2>${esc(s.name)}</h2>${s.steps.length ? `<p class="soft">${s.done} of ${s.steps.length} read</p><div class="dots">${s.steps.map(x => `<i class="${x.own?.[1].status === 'finished' ? 'r' : x.own?.[1].status === 'reading' ? 'n' : ''}"></i>`).join('')}</div>` : `<p class="soft">${s.done} read, ${s.mine.length} in your library</p>`}${s.next ? nextRow(s) + `<div><button data-allread="${esc(s.k)}">I’ve read them all</button></div>` : ''}<div class="strip" style="padding-bottom:6px">${s.mine.sort((a, b) => a[1].no - b[1].no).map(([id, b]) => coverBtn(id, b)).join('')}</div></article>`).join('') || '<p class="soft">Add a book that’s part of a series and it shows up here with what’s next.</p>';
+    put($('list'), S.map(s => `<article class="ser"><h2>${esc(s.name)}</h2>${s.steps.length ? `<p class="soft">${s.done} of ${s.steps.length} read</p><div class="dots">${s.steps.map(x => `<i class="${x.own?.[1].status === 'finished' ? 'r' : x.own?.[1].status === 'reading' ? 'n' : ''}"></i>`).join('')}</div>` : `<p class="soft">${s.done} read, ${s.mine.length} in your library</p>`}${s.next ? nextRow(s, 'Next up') + `<div><button data-allread="${esc(s.k)}">I’ve read them all</button></div>` : ''}<div class="strip" style="padding-bottom:6px">${s.mine.sort((a, b) => a[1].no - b[1].no).map(([id, b]) => coverBtn(id, b)).join('')}</div></article>`).join('') || '<p class="soft">Add a book that’s part of a series and it shows up here with what’s next.</p>');
     return;
   }
   const sv = $('src').value; $('src').innerHTML = opts({ '': 'Any source', ...Object.fromEntries([...new Set(B.map(([, b]) => b.source).filter(Boolean))].sort().map(s => [s, s])) }, sv);
@@ -258,8 +268,8 @@ function drawLibrary() {
   const rows = B.filter(([, b]) => (tab === 'all' || b.status === tab || (tab[0] === '@' && b.shelves.includes(tab.slice(1)))) && (!$('src').value || b.source === $('src').value) && (!q || squash([b.title, b.author, b.series, b.tags.join(' '), b.shelves.join(' '), b.review].join(' ')).includes(q)))
     .sort(([, a], [, b]) => so === 'rating' ? (b.rating ?? -1) - (a.rating ?? -1) : so === 'title' ? a.title.localeCompare(b.title) : so === 'author' ? a.author.localeCompare(b.author) : b.touched - a.touched);
   const left = filling ? all().filter(needsCover).length : 0;
-  $('list').innerHTML = (tab[0] === '@' ? '<p style="margin:-6px 0 12px"><button class="link small" data-do="editshelf">Rename or delete this shelf</button></p>' : '') + (rows.length ? (left ? `<p class="soft small" style="margin-bottom:14px">Finding covers, ${left} to go. Keep Verso open and they’ll fill in.</p>` : '') + `<div class="grid">${rows.map(([id, b]) => `<div class="cell">${sel ? coverBtn(id, b).replace('<button ', `<button aria-pressed="${sel.has(id)}" `) : coverBtn(id, b)}<p>${esc(b.title)}</p>${rated(b) ? stars(b) + ' <small>' + b.rating + '</small>' : `<small>${b.status === 'reading' && b.progress ? b.progress + '% read' : ST[b.status]}</small>`}${b.status === 'reading' ? `<div class="bar mini"><i style="width:${b.progress}%"></i></div>` : ''}</div>`).join('')}</div>`
-    : `<div class="panel empty"><p>${B.length ? 'No books match.' : 'Your library is empty.'}</p>${B.length ? '' : '<button class="go" data-do="add">Find a book</button>'}</div>`);
+  put($('list'), (tab[0] === '@' ? '<p style="margin:-6px 0 12px"><button class="link small" data-do="editshelf">Rename or delete this shelf</button></p>' : '') + (rows.length ? (left ? `<p class="soft small" style="margin-bottom:14px">Finding covers, ${left} to go. Keep Verso open and they’ll fill in.</p>` : '') + `<div class="grid">${rows.map(([id, b]) => `<div class="cell">${sel ? coverBtn(id, b).replace('<button ', `<button aria-pressed="${sel.has(id)}" `) : coverBtn(id, b)}<p>${esc(b.title)}</p>${rated(b) ? stars(b) + ' <small>' + b.rating + '</small>' : `<small>${b.status === 'reading' && b.progress ? b.progress + '% read' : ST[b.status]}</small>`}${b.status === 'reading' ? `<div class="bar mini"><i style="width:${b.progress}%"></i></div>` : ''}</div>`).join('')}</div>`
+    : `<div class="panel empty"><p>${B.length ? 'No books match.' : 'Your library is empty.'}</p>${B.length ? '' : '<button class="go" data-do="add">Find a book</button>'}</div>`));
 }
 $('tabs').onclick = e => { const t = e.target.closest('[data-tab]'); if (t) { tab = t.dataset.tab; draw(); } };
 $('flt').oninput = $('src').onchange = $('sort').onchange = () => draw();
@@ -290,10 +300,10 @@ document.addEventListener('click', e => {
   const d = t.dataset, id = t.closest('[data-id]')?.dataset.id;
   if (d.open) return openBook(d.open);
   if (d.start) return save(d.start, { status: 'reading' }, 'Enjoy it.');
-  if ('done' in d && id) { save(id, { status: 'finished' }); return openBook(id); }
+  if ('done' in d && id) return finish(id);
   if ('wantnext' in d) { const s = seriesList().find(s => s.k === t.closest('[data-k]').dataset.k); if (s?.next) { add({ ...s.next.h, cover: '' }, 'want'); toast('Added ' + s.next.h.title + '.'); } return; }
   if (d.n === 'still') save(id, {}, 'Noted.');
-  if (d.n === 'finished') { save(id, { status: 'finished' }); openBook(id); }
+  if (d.n === 'finished') return finish(id);
   if (d.n === 'stopped') { save(id, { status: 'stopped' }); openBook(id); }
   if (d.n === 'reading') save(id, { status: 'reading', release: '' }, 'Enjoy it.');
   if (d.n === 'own') save(id, { status: 'owned', release: '' }, 'Moved to Owned.');
@@ -316,11 +326,15 @@ document.addEventListener('click', e => {
   if (d.do) ({ add: () => { $('sheet').close(); go('add'); }, settings, goal: goalSheet, pick, backup, install: async () => { const e = installEvent; installEvent = null; e?.prompt(); if ((await e?.userChoice)?.outcome === 'accepted') skipInstall = true; draw(); }, scan, snap, stop: stopTimer, nowbooks: nowBooks, readyes: readYes, readno: () => { D.notToday = today(); store(); draw(); }, logcur: () => logSheet(cur), dnfcur: () => { flush(); stopBook(cur); }, shareyear: () => shareSheet('year', year), sharemonth: monthSheet, recap: () => { D.recap = today().slice(0, 7); store(); shareSheet('month', lastMonth()); draw(); }, norecap: () => { D.recap = today().slice(0, 7); store(); draw(); }, sharebook: () => { const id = cur; $('dlg').close(); shareSheet('book', id); }, cover: coverSheet, skip: () => { skipInstall = true; draw(); }, close: () => $('sheet').close(), restore: () => choose(restore), import: () => choose(importCSV), guide, unpath: () => { D.guide = null; store(); draw(); guide(); }, unguide: () => { D.guide = null; store(); draw(); }, back: () => step(-1), next: () => step(1), copy: copyLink, seerecs: () => { hits = []; $('msg').textContent = ''; go('add'); $('q').blur(); $('recs').scrollIntoView(); }, recsagain: () => makeRecs(true), seeall: () => { $('sheet').close(); tab = 'all'; go('library'); } })[d.do]();
 });
 
+// Opens the book to rate it, with a way back if it was a slip
+function finish(id, patch) { openBook(id); save(id, { ...patch, status: 'finished' }, 'Marked finished.'); fill(); }
+
 /* ---------- One book ---------- */
 const PEPPER = '<svg viewBox="0 0 24 24"><path d="M8 8c-3 4-3 9 2 12 5-1 9-6 8-13-3-2-7-2-10 1z"/><path d="M14 6c0-2 1-3 3-3"/></svg>';
+const hint = (id, t) => { $(id).textContent = t; }; // the short summary beside each closed section
 let opened = null; // how the book looked when its page was opened
 function keepQuote() { const q = $('qn').value.trim(); $('qn').value = ''; if (q && D.books[cur]) save(cur, { quotes: [...D.books[cur].quotes, q] }); }
-function openBook(id) { if (!D.books[id]) return; if (cur && cur !== id) { flush(); keepQuote(); keepNote(); } $('rnt').open = D.books[id].status === 'reading' && D.books[id].notes.length > 0; if (cur !== id) opened = D.books[id]; cur = id; fill(); if (!$('dlg').open) $('dlg').showModal(); $('dlg').scrollTop = 0; $('dx').focus({ preventScroll: true }); }
+function openBook(id) { if (!D.books[id]) return; if (cur && cur !== id) { flush(); keepQuote(); keepNote(); } if (cur !== id) { opened = D.books[id]; document.querySelectorAll('.secs details').forEach(d => d.open = false); } cur = id; fill(); if (!$('dlg').open) $('dlg').showModal(); $('dlg').scrollTop = 0; $('dx').focus({ preventScroll: true }); }
 function rateUI(v) { $('rs').style.setProperty('--p', (v || 0) * 20 + '%'); $('rr').value = v || 0; $('rr').setAttribute('aria-valuetext', v == null ? 'Not rated' : v + ' stars'); $('rn').textContent = v == null ? 'Rate it' : v; $('rc').hidden = v == null; }
 // A plain search link. Amazon limits showing its prices, so none appear here.
 const amazon = b => 'https://www.amazon.com/s?k=' + encodeURIComponent((b.title + ' ' + b.author).trim()) + '&i=stripbooks';
@@ -328,7 +342,8 @@ const amazon = b => 'https://www.amazon.com/s?k=' + encodeURIComponent((b.title 
 const library = b => 'https://www.overdrive.com/search?q=' + encodeURIComponent((b.title + ' ' + b.author).trim());
 function fill() {
   const b = D.books[cur]; if (!b) return;
-  $('dc').innerHTML = coverPic(b); $('dt').textContent = b.title; $('da').textContent = [by(b), b.pages ? b.pages + ' pages' : ''].filter(Boolean).join(', ');
+  $('dc').innerHTML = coverPic(b); $('dt').textContent = b.title; $('da').innerHTML = [b.author, inSeries(b), b.pages ? b.pages + ' pages' : ''].filter(Boolean).map(esc).join('<br>');
+  const unread = ['want', 'owned'].includes(b.status) && !rated(b) && !b.review; $('rate').hidden = $('rvl').hidden = unread;
   rateUI(b.rating); if (document.activeElement !== $('rv')) $('rv').value = b.review;
   $('ds').innerHTML = opts(ST, b.status); $('dw').innerHTML = srcOpts(b.source); $('ol').hidden = true;
   $('pl').innerHTML = b.status === 'reading' ? progLine(b) + '<div class="row"><button class="go" data-do="logcur">Update progress</button><button data-do="dnfcur">Did not finish</button></div>' : b.status === 'stopped' && b.progress ? '<h3>Where you stopped</h3>' + progLine(b) : ''; $('pl').hidden = !$('pl').innerHTML;
@@ -339,7 +354,8 @@ function fill() {
   const used = {}; all().forEach(([, x]) => x.tags.forEach(t => used[t] = (used[t] || 0) + 1));
   $('tg').innerHTML = [...new Set([...b.tags, ...Object.keys(used).sort((x, y) => used[y] - used[x]), ...TAGS])].map(t => `<button data-t="${esc(t)}" aria-pressed="${b.tags.includes(t)}">${esc(t)}</button>`).join('');
   $('qt').innerHTML = b.quotes.map((q, i) => `<blockquote>${esc(q)}<span class="row"><button class="link" data-qs="${i}">Share as an image</button><button class="link" data-q="${i}">Remove</button></span></blockquote>`).join('');
-  $('soc').innerHTML = shareBox(b); $('e-rel').value = b.release; $('d1').value = b.started; $('d2').value = b.finished;
+  hint('h-tg', b.tags.join(', ')); hint('h-shv', b.shelves.join(', ')); hint('h-qt', b.quotes.length || ''); hint('h-d', b.finished ? 'Finished ' + pretty(b.finished) : b.started ? 'Started ' + pretty(b.started) : '');
+  $('soc').innerHTML = shareBox(b); $('soc').hidden = !$('soc').innerHTML; $('e-rel').value = b.release; $('d1').value = b.started; $('d2').value = b.finished;
   $('rr2').innerHTML = (b.reads.length ? `<p class="soft">Also finished ${b.reads.map(d => new Date(d + 'T12:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })).join(', ')}</p>` : '') + (b.status === 'finished' ? '<button data-again>Read it again</button>' : '');
   $('e-title').value = b.title; $('e-author').value = b.author; $('e-series').value = b.series; $('e-no').value = b.no; $('e-pages').value = b.pages || '';
 }
@@ -359,7 +375,7 @@ $('tf').onsubmit = e => { e.preventDefault(); const t = $('tn').value.trim(), g 
 $('qf').onsubmit = e => { e.preventDefault(); const q = $('qn').value.trim(); if (q) save(cur, { quotes: [...D.books[cur].quotes, q] }); $('qn').value = ''; fill(); };
 $('qt').onclick = e => { const s = e.target.closest('[data-qs]')?.dataset.qs; if (s != null) { const id = cur; $('dlg').close(); return shareSheet('quote', { id, i: +s }); } const i = e.target.closest('[data-q]')?.dataset.q; if (i != null) { save(cur, { quotes: D.books[cur].quotes.filter((_, n) => n !== +i) }, 'Quote removed.'); fill(); } };
 $('d1').onchange = e => save(cur, { started: date(e.target.value) }); $('d2').onchange = e => save(cur, { finished: date(e.target.value) });
-$('rr2').onclick = e => { if (e.target.closest('[data-again]')) { flush(); save(cur, { status: 'reading' }, 'Started a reread.'); fill(); } };
+$('rr2').onclick = e => { if (e.target.closest('[data-again]')) { flush(); save(cur, { status: 'reading', again: true }, 'Started a reread.'); fill(); } };
 for (const [id, f] of [['e-title', 'title'], ['e-author', 'author'], ['e-series', 'series'], ['e-no', 'no'], ['e-pages', 'pages']]) $(id).onchange = e => {
   const v = e.target.value.trim(); if (f === 'title' && !v) return fill();
   save(cur, { [f]: f === 'pages' ? Math.max(0, parseInt(v) || 0) : v, looked: 0 }); fill(); backfill();
@@ -406,13 +422,12 @@ function settings() {
   sheet(`<div class="bh" style="grid-template-columns:minmax(0,1fr) auto"><h2>Settings</h2><button class="go" data-do="close">Done</button></div>
   <label>Your name<input id="nm" maxlength="30" autocomplete="off" value="${esc(D.name)}"></label>
   <div><h3>Color</h3>${themePicker()}</div>
-  <div><h3>Weekly reminder</h3><p class="soft">Adds a Sunday 7 PM reminder to your ${ANDROID ? 'phone’s' : 'iPhone'} calendar, so your phone nudges you even when Verso is closed.</p><p style="margin-top:10px"><a href="reminder.ics" style="color:inherit">Add the reminder</a></p></div>
-  <div><h3>Account</h3><p class="soft">${D.owner ? 'Your library is backed up online. Sign in on another phone to get it there.' : 'Optional and free. Backs up your library online, and lets you share reviews and follow other readers.'}</p><div style="margin-top:10px"><button data-do="readers">${D.owner ? 'Open my account' : 'Set up an account'}</button></div></div>
-  <div><h3>Backup file</h3><p class="soft">${D.owner ? 'An extra copy you keep yourself.' : 'Your books are saved only on this phone.'} Save a copy to ${ANDROID ? 'Google Drive' : 'Files or iCloud Drive'}, especially before switching phones or deleting the app.</p><p class="soft">${D.backedUp ? 'Last backup ' + new Date(D.backedUp).toLocaleDateString() + '.' : 'No backup yet.'}</p><div class="row" style="margin-top:10px"><button class="go" data-do="backup">Back up</button><button data-do="restore">Restore from a file</button></div></div>
-  <div><h3>Bring in your books</h3><p class="soft">Copies your whole Goodreads history, ratings and reviews included. The guide takes it one step at a time.</p><div class="row" style="margin-top:10px"><button class="go" data-do="guide">Start the guide</button><button data-do="import">I have the file</button></div><p class="soft small" style="margin-top:10px">Files from StoryGraph, and Goodreads-style files from Fable or Audible export tools, work too.</p></div>
-  <div><h3>New here?</h3><div class="row"><button data-do="tour">See the tour</button><button data-do="quickstart">Quick start</button></div></div>
-  <div><h3>Feedback</h3><p class="soft">Ask for a feature, vote on ideas or report something broken.</p><div style="margin-top:10px"><button data-do="feedback">Send feedback</button></div></div>
-  <p class="soft small">Book details come from Open Library and Apple Books. What you type in search goes to them. Without an account, your ratings, reviews and quotes never leave this phone. <a href="privacy.html" target="_blank" rel="noopener" style="color:inherit">Privacy and community rules</a></p>`);
+  <div class="set"><h3>Account</h3><p class="soft">${D.owner ? 'Your library is backed up online. Sign in on another phone to get it there.' : 'Free and optional. Backs up your library, and lets you post reviews and follow readers.'}</p><button data-do="readers">${D.owner ? 'Open my account' : 'Set up an account'}</button></div>
+  <div class="set"><h3>Bring in your books</h3><p class="soft">Copies your Goodreads history, ratings and reviews included. StoryGraph files work too, and so do Goodreads-style files from Fable or Audible export tools.</p><div class="row"><button data-do="guide">Show me how</button><button data-do="import">I have the file</button></div></div>
+  <div class="set"><h3>Backup file</h3><p class="soft">${D.owner ? 'An extra copy you keep yourself.' : 'Your books are only on this phone. Keep a copy in ' + (ANDROID ? 'Google Drive' : 'Files or iCloud Drive') + ' before you switch phones or delete the app.'} ${D.backedUp ? 'Last saved ' + new Date(D.backedUp).toLocaleDateString() + '.' : 'None saved yet.'}</p><div class="row"><button data-do="backup">Back up</button><button data-do="restore">Restore from a file</button></div></div>
+  <div class="set"><h3>Weekly reminder</h3><p class="soft">Puts a Sunday 7 PM nudge in your phone’s calendar.</p><a class="btn" href="reminder.ics">Add the reminder</a></div>
+  <div class="set"><h3>Help and feedback</h3><div class="row"><button data-do="tour">See the tour</button><button data-do="quickstart">Quick start</button><button data-do="feedback">Send feedback</button></div></div>
+  <p class="soft small">Book details come from Open Library and Apple Books, which see what you search for. Without an account, your ratings, reviews and quotes never leave this phone.<br><a href="privacy.html" target="_blank" rel="noopener" style="color:inherit;display:inline-block;padding:10px 0">Privacy and community rules</a></p>`);
   $('nm').onchange = e => { D.name = e.target.value.trim(); store(); draw(); };
 }
 $('gear').onclick = settings;

@@ -27,7 +27,8 @@ function forecast(id, b) {
   return out.join(', ') + '.';
 }
 const clockText = () => { const s = Math.max(0, Math.floor((Date.now() - D.session.start) / 1000)); return (s >= 3600 ? Math.floor(s / 3600) + ':' : '') + String(Math.floor(s / 60) % 60).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
-setInterval(() => { if (D.session) for (const c of document.querySelectorAll('.clock')) c.textContent = clockText(); }, 1000);
+const tick = () => { if (D.session) for (const c of document.querySelectorAll('.clock')) c.textContent = clockText(); };
+setInterval(tick, 1000);
 
 function startTimer(id) { if (D.session && D.session.id !== id) return toast('A timer is already running. Stop that one first.'); D.session = { id, start: Date.now() }; store(); draw(); }
 function stopTimer() {
@@ -90,8 +91,8 @@ function wireWhere(b) {
 function saveWhere(id, w) {
   D.daily[today()] = Math.max(0, (D.daily[today()] || 0) + w.read); if (!D.daily[today()]) delete D.daily[today()];
   if (w.heard) { D.heard[today()] = Math.max(0, (D.heard[today()] || 0) + w.heard); if (!D.heard[today()]) delete D.heard[today()]; }
-  markDay(); save(id, w.patch);
-  if (w.patch.progress >= 100) { save(id, { status: 'finished' }); return openBook(id); }
+  markDay(); if (w.patch.progress >= 100) return finish(id, w.patch);
+  save(id, w.patch);
   if (cur === id) fill();
   const n = streaks().now, p = D.daily[today()], h = D.heard[today()]; toast('Saved.' + (w.heard && h ? ' ' + hm(h) + ' of listening today.' : p ? ' ' + plural(p, 'page') + ' today.' : '') + (n > 1 ? ' ' + n + ' days in a row.' : ''));
 }

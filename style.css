@@ -73,7 +73,7 @@ input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--mint)}
 .hit b{font:18px/1.2 Gloock,Georgia,serif;overflow-wrap:anywhere}.hit .row{margin-top:10px}.hit .row button{padding:0 11px}
 
 /* Year */
-.figs{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.figs b{display:block;font:36px/1 Gloock,Georgia,serif;font-weight:400}
+.figs{display:grid;grid-template-columns:repeat(3,auto);justify-content:space-between;gap:12px}.figs b{display:block;font:min(36px,9vw)/1 Gloock,Georgia,serif;font-weight:400}
 .months{display:grid;grid-template-columns:repeat(12,1fr);gap:5px;align-items:end;height:130px}.months div{display:flex;flex-direction:column;justify-content:flex-end;height:100%;text-align:center;font-size:13px}.months i{display:block;background:var(--mint);border-radius:4px 4px 0 0;min-height:2px}
 .hb{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 12px;margin-bottom:12px}.hb .bar{grid-column:1/-1;height:8px}
 
@@ -95,11 +95,14 @@ dialog::backdrop{background:#02150ecc}
 .slide input{position:absolute;inset:0;height:100%;opacity:0;cursor:pointer;touch-action:pan-y}.slide:focus-within{outline:3px solid var(--mint);border-radius:8px}
 #rn{font:30px/1 Gloock,Georgia,serif;min-width:96px;text-align:center}
 .panel button:not(.go):not(.link){background:var(--panel)}
-#sp button{width:48px;padding:0;color:var(--off)}#sp .on{color:var(--hot)}#sp .on path:first-child{fill:var(--hot)}
+#sp button{width:44px;padding:0;color:var(--soft)}.spice{display:grid;justify-items:center;gap:8px;border-top:1px solid var(--line);width:100%;margin-top:10px;padding-top:14px}.spice h3{margin:0}#sp{justify-content:center}#sp .on{color:var(--hot)}#sp .on path:first-child{fill:var(--hot)}
 .chips{margin-bottom:10px}.chips button{min-height:40px;border-radius:20px;font-weight:500;font-size:15px}
 form.row input{flex:1}#qf{display:grid;gap:8px;justify-items:start}
 blockquote{margin:0 0 10px;background:var(--deep);border-radius:14px;padding:14px 16px;font:18px/1.4 Gloock,Georgia,serif;white-space:pre-line;overflow-wrap:anywhere}blockquote button{display:block;font:14px Instrument,sans-serif;margin-top:4px}
 summary{cursor:pointer;font-weight:600;min-height:44px;display:list-item;padding-top:10px}
+/* Closed sections on the book page: name on the left, what's inside on the right */
+.secs{border-top:1px solid var(--line)}.secs details{border-bottom:1px solid var(--line)}.secs summary{display:flex;align-items:center;gap:14px;min-height:52px;padding:0;list-style:none}.secs summary::-webkit-details-marker{display:none}.secs summary>span{margin-left:auto;font-weight:400;color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.secs summary::after{content:"";flex:none;width:9px;height:9px;border:solid var(--soft);border-width:0 2px 2px 0;transform:rotate(45deg);margin:-4px 4px 0 0}.secs [open]>summary::after{transform:rotate(-135deg);margin-top:6px}.secs summary>span:empty{flex:1}.sec{padding:4px 0 18px}
+.set{display:grid;gap:10px;justify-items:start}.set h3{margin:0}
 #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--goink);border-radius:14px;padding:6px 8px 6px 16px;display:flex;gap:10px;align-items:center;width:max-content;max-width:calc(100% - 32px);z-index:9}
 #toast span{padding-block:8px}#toast button{background:none;border:0;text-decoration:underline}
 dialog #toast{bottom:calc(16px + env(safe-area-inset-bottom,0px))}
@@ -177,3 +180,5 @@ fieldset{border:0;padding:0;margin:0;display:flex;align-items:center;gap:6px}fie
 #selbar{position:fixed;inset:auto 0 calc(58px + env(safe-area-inset-bottom,0px));background:var(--panel);border-top:1px solid var(--line);padding:10px 16px;z-index:3}#selbar p{display:flex;justify-content:space-between;align-items:center;max-width:760px;margin:0 auto}#selbar .scroll button{background:var(--bg)}.sel{padding-bottom:110px}
 #rnt .rep:last-of-type{border-bottom:0}#rnt .link{padding:0;margin-right:14px}
 @media(prefers-reduced-motion:reduce){#wh{transition:none!important}}
+/* Small phones: a narrower cover leaves room for the buttons */
+@media(max-width:374px){.now{grid-template-columns:88px minmax(0,1fr);gap:14px;align-items:start}.now .row{gap:6px}.now .row button{padding:0 9px;font-size:15px}}

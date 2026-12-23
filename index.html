@@ -79,31 +79,33 @@
 <!-- ONE BOOK -->
 <dialog id="dlg" aria-labelledby="dt"><div class="in">
   <div class="bh"><div id="dc"></div><div><h2 id="dt"></h2><p class="soft" id="da"></p></div><button id="dx" class="go">Done</button></div>
-  <div id="pl"></div>
-  <div id="buy" class="row"></div>
-  <div class="panel mid">
-    <div class="slide"><div class="st" id="rs" aria-hidden="true"><span>★</span><span>★</span><span>★</span><span>★</span><span>★</span></div><input id="rr" type="range" min="0" max="5" step="0.25" aria-label="Your rating, 0 to 5 stars"></div>
-    <div class="row mid2"><button id="rm" aria-label="Quarter star less">− ¼</button><span id="rn"></span><button id="rp" aria-label="Quarter star more">+ ¼</button></div>
-    <button class="link" id="rc">Clear rating</button>
-  </div>
-  <label>Your review<textarea id="rv" rows="4" maxlength="8000" placeholder="What did you think?"></textarea></label>
-  <details id="rnt"></details>
-  <div id="soc"></div>
   <div class="two"><label>Status<select id="ds"></select></label><label>Where you have it<select id="dw"></select></label></div>
   <label id="ol" hidden>Name of the app or place<input id="ow" maxlength="40" autocomplete="off"></label>
+  <div id="pl"></div>
   <label id="dnl">Why you stopped<input id="dn" maxlength="300" placeholder="Not for me, bad timing, slow start"></label>
-  <div><h3>Spice</h3><div class="row" id="sp" role="group" aria-label="Spice, 0 to 5"></div></div>
-  <div><h3>Tags</h3><div class="row chips" id="tg"></div><form id="tf" class="row"><input id="tn" maxlength="30" placeholder="Add your own tag" aria-label="Add your own tag" autocomplete="off"><button>Add</button></form></div>
-  <div><h3>Shelves</h3><div class="row chips" id="shv"></div><form id="shaf" class="row"><input id="shan" maxlength="30" placeholder="New shelf" aria-label="New shelf" autocomplete="off"><button>Add</button></form></div>
-  <div><h3>Favorite quotes</h3><div id="qt"></div><form id="qf"><textarea id="qn" rows="2" maxlength="1500" placeholder="A line you want to keep" aria-label="New quote"></textarea><button>Save quote</button></form></div>
-  <div class="two"><label>Started<input id="d1" type="date"></label><label>Finished<input id="d2" type="date"></label></div>
-  <div id="rr2"></div>
-  <details><summary>Edit book details</summary><div class="in2">
-    <label>Title<input id="e-title" maxlength="200"></label><label>Author<input id="e-author" maxlength="200"></label>
-    <div class="two"><label>Series<input id="e-series" maxlength="120"></label><label>Number in series<input id="e-no" inputmode="decimal" maxlength="6"></label></div>
-    <div class="two"><label>Pages<input id="e-pages" inputmode="numeric" maxlength="5"></label><label>Release date<input id="e-rel" type="date"></label></div>
-  </div></details>
-  <div class="row"><button data-do="sharebook">Share to social media</button><button data-do="cover">Change cover</button></div>
+  <div id="buy" class="row"></div>
+  <div id="rate" class="panel mid">
+    <div class="slide"><div class="st" id="rs" aria-hidden="true"><span>★</span><span>★</span><span>★</span><span>★</span><span>★</span></div><input id="rr" type="range" min="0" max="5" step="0.25" aria-label="Your rating, 0 to 5 stars"></div>
+    <div class="row mid2"><button id="rm" aria-label="− ¼ star">− ¼</button><span id="rn"></span><button id="rp" aria-label="+ ¼ star">+ ¼</button></div>
+    <button class="link" id="rc">Clear rating</button>
+    <div class="spice"><h3>Spice</h3><div class="row" id="sp" role="group" aria-label="Spice, 0 to 5"></div></div>
+  </div>
+  <label id="rvl">Your review<textarea id="rv" rows="4" maxlength="8000" placeholder="What did you think?"></textarea></label>
+  <div id="soc"></div>
+  <div class="secs">
+    <details id="rnt"></details>
+    <details><summary>Tags<span id="h-tg"></span></summary><div class="sec"><div class="row chips" id="tg"></div><form id="tf" class="row"><input id="tn" maxlength="30" placeholder="Add your own tag" aria-label="Add your own tag" autocomplete="off"><button>Add</button></form></div></details>
+    <details><summary>Shelves<span id="h-shv"></span></summary><div class="sec"><div class="row chips" id="shv"></div><form id="shaf" class="row"><input id="shan" maxlength="30" placeholder="New shelf" aria-label="New shelf" autocomplete="off"><button>Add</button></form></div></details>
+    <details><summary>Favorite quotes<span id="h-qt"></span></summary><div class="sec"><div id="qt"></div><form id="qf"><textarea id="qn" rows="2" maxlength="1500" placeholder="A line you want to keep" aria-label="New quote"></textarea><button>Save quote</button></form></div></details>
+    <details><summary>Dates<span id="h-d"></span></summary><div class="sec in2"><div class="two"><label>Started<input id="d1" type="date"></label><label>Finished<input id="d2" type="date"></label></div><div id="rr2"></div></div></details>
+    <details><summary>Edit book details<span></span></summary><div class="sec in2">
+      <label>Title<input id="e-title" maxlength="200"></label><label>Author<input id="e-author" maxlength="200"></label>
+      <div class="two"><label>Series<input id="e-series" maxlength="120"></label><label>Number in series<input id="e-no" inputmode="decimal" maxlength="6"></label></div>
+      <div class="two"><label>Pages<input id="e-pages" inputmode="numeric" maxlength="5"></label><label>Release date<input id="e-rel" type="date"></label></div>
+      <div><button data-do="cover">Change cover</button></div>
+    </div></details>
+  </div>
+  <button class="big" data-do="sharebook">Share to social media</button>
   <button class="link" id="del">Remove from my library</button>
 </div></dialog>
 

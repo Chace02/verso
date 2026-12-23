@@ -95,8 +95,8 @@ async function sendReviews() {
 // The "Share on Verso" part of a book's page
 function shareBox(b) {
   const can = (rated(b) || b.review) && ['finished', 'stopped'].includes(b.status);
-  if (!user || !me) return `<div class="panel in2" style="padding:16px"><h3 style="margin:0">Share it with other readers</h3><p class="soft">With a free account you can post reviews on Verso and see what others thought.</p><div><button data-do="readers">Set up an account</button></div></div>`;
-  return `<div class="panel in2" style="padding:16px"><div class="sw"><span><b>Post on Verso</b><br><span class="soft small">${!can ? 'Finish the book and add a rating or review first.' : me.private ? 'Only your approved followers will see it.' : 'Anyone signed in to Verso can see it.'}</span></span><button role="switch" aria-checked="${!!b.shared}" aria-label="Post on Verso" data-do="toggleshare" ${can || b.shared ? '' : 'disabled'}></button></div>
+  if (!user || !me) return can ? '<button class="link small" data-do="readers">Post this on Verso with a free account</button>' : ''; // one quiet line, and only once there is something to post
+  return `<div class="panel in2" style="padding:16px">${!can && !b.shared ? '' : `<div class="sw"><span><b>Post on Verso</b><br><span class="soft small">${!can ? 'Finish the book and add a rating or review first.' : me.private ? 'Only your approved followers will see it.' : 'Anyone signed in to Verso can see it.'}</span></span><button role="switch" aria-checked="${!!b.shared}" aria-label="Post on Verso" data-do="toggleshare"></button></div>`}
   ${b.shared ? `<div class="sw"><span>Hide it as a spoiler</span><button role="switch" aria-checked="${!!b.spoiler}" aria-label="Hide it as a spoiler" data-do="togglespoiler"></button></div>` : ''}<div class="row"><button data-do="bookreaders">What other readers think</button><button data-do="notescur">Content notes</button>${['finished', 'stopped'].includes(b.status) ? '' : '<button data-do="buddycur">Buddy read</button>'}</div></div>`;
 }
 
