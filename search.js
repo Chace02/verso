@@ -3,7 +3,7 @@
    - Apple Books: ebooks and audiobooks, better for indie authors
    Neither needs an account or a key. */
 
-const squash = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+const squash = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim(); // keeps letters from every alphabet
 
 // "Fourth Wing (The Empyrean, #1)" becomes title, series and number
 function splitTitle(raw) {

@@ -52,8 +52,9 @@ const curPos = b => b.pos || Math.round(b.progress * b.len / 100); // minutes in
 const curPage = b => b.page || Math.round(b.progress * b.pages / 100);
 const readingNow = () => all().filter(([, b]) => b.status === 'reading').sort((a, b) => b[1].touched - a[1].touched);
 function progLine(b) {
-  const p = curPage(b), t = AUDIO.test(b.source) ? b.len ? `${hm(curPos(b))} of ${hm(b.len)}` : '' : b.pages ? `Page ${p} of ${b.pages}` : p ? 'Page ' + p : '';
-  return `<div class="prog"><div class="bar" aria-hidden="true"><i style="width:${b.progress}%"></i></div><p><span>${t}</span><b>${b.progress}%</b></p></div>`;
+  const p = curPage(b), t = AUDIO.test(b.source) ? b.len ? `${hm(curPos(b))} of ${hm(b.len)}` : '' : b.pages ? `Page ${p} of ${b.pages}` : p ? 'Page ' + p + '. Add the page count to see your percent.' : '';
+  const known = b.progress > 0 || !(p || b.pos) || (AUDIO.test(b.source) ? b.len : b.pages); // without a total, a percent would only say 0
+  return `<div class="prog"><div class="bar" aria-hidden="true"><i style="width:${b.progress}%"></i></div><p><span>${t}</span>${known ? `<b>${b.progress}%</b>` : ""}</p></div>`;
 }
 // The "where are you now" fields, shared by the timer and Update progress
 function whereBox(b) {
@@ -70,11 +71,11 @@ function wireWhere(b) {
   let pct = b.pct ?? false, typed = false; // typed: "pages you read" was filled in by hand
   const now = () => {
     if (au) {
-      const len = n('w-lh') == null && n('w-lm') == null ? 0 : (n('w-lh') || 0) * 60 + (n('w-lm') || 0), said = n('w-h') != null || n('w-m') != null; let pos, progress;
+      const len = n('w-lh') == null && n('w-lm') == null ? 0 : Math.min(30000, (n('w-lh') || 0) * 60 + (n('w-lm') || 0)), said = n('w-h') != null || n('w-m') != null; let pos, progress;
       if (pct) { progress = +$('w-pct').value; pos = progress === b.progress ? at : Math.round(progress * len / 100); } else { pos = said ? (n('w-h') || 0) * 60 + (n('w-m') || 0) : at; if (len) pos = Math.min(pos, len); progress = !len || (pos === at && len === b.len) ? b.progress : pctOf(pos, len); }
       return { patch: { pos, len, progress, pct }, read: 0, heard: typed ? n('w-read') || 0 : pos - at };
     }
-    const pages = n('w-total') ?? b.pages; let page, progress;
+    const pages = Math.min(20000, n('w-total') ?? b.pages); let page, progress;
     if (pct) { progress = +$('w-pct').value; page = progress === b.progress ? was : Math.round(progress * pages / 100); }
     else { page = n('w-page') ?? (typed ? was + (n('w-read') || 0) : was); if (pages) page = Math.min(page, pages); progress = !pages || (page === was && pages === b.pages) ? b.progress : pctOf(page, pages); }
     return { patch: { page, pages, progress, pct }, read: typed ? n('w-read') || 0 : page - was };

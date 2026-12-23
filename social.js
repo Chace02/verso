@@ -57,7 +57,7 @@ async function syncNow() {
       D.cloudAt = m.at; if (JSON.stringify(D.books) !== had) D.dirty = true;
     }
     if (D.dirty || !m) {
-      D.dirty = false; const { books, goals, log, days, name, gone, daily, picks, seen, nope, heard, aim, aimAt } = D, z = await squeeze(JSON.stringify({ books, goals, log, days, name, gone, daily, picks, seen, nope, heard, aim, aimAt }), CompressionStream), n = Math.ceil(z.length / 9e5);
+      D.dirty = false; const { books, goals, goalsAt, log, days, name, gone, daily, picks, seen, nope, heard, aim, aimAt } = D, z = await squeeze(JSON.stringify({ books, goals, goalsAt, log, days, name, gone, daily, picks, seen, nope, heard, aim, aimAt }), CompressionStream), n = Math.ceil(z.length / 9e5);
       if (n > 8) throw Error('too big');
       const at = Date.now(), b = F.writeBatch(db); b.set(ref('libs', uid), { at, n });
       for (let i = 0; i < n; i++) b.set(ref('libs', uid, 'parts', String(i)), { b: F.Bytes.fromUint8Array(z.slice(i * 9e5, (i + 1) * 9e5)) });
@@ -72,7 +72,7 @@ document.addEventListener('visibilitychange', () => { if (user && (document.hidd
 addEventListener('online', () => syncNow());
 
 /* ---------- Sharing a review on Verso ---------- */
-const slug = b => { const k = bookKey(b).replace('|', ' ').trim().replace(/[^a-z0-9]+/g, '-').slice(0, 110); return squash(b.title) ? k : 'x' + [...String(b.title + b.author)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(36); };
+const slug = b => { const k = bookKey(b).replace('|', ' ').trim().replace(/[^a-z0-9]+/g, '-').slice(0, 110); return /[a-z0-9]/.test(squash(b.title)) ? k : 'x' + [...String(b.title + b.author)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(36); };
 const goodCover = c => /^https:\/\/(covers\.openlibrary\.org|[a-z0-9-]+\.mzstatic\.com)\//.test(c) ? c : '';
 // Notes what needs sending, so it still goes out later if the phone is offline
 function queueReview(id, b, old) {

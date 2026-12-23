@@ -53,10 +53,10 @@ function tidy(b) {
     notes: (Array.isArray(b.notes) ? b.notes : []).filter(x => x && x.x).map(x => ({ x: txt(x.x, 1500), w: txt(x.w, 40), at: +x.at || 0 })).slice(-300), gen: (Array.isArray(b.gen) ? b.gen : []).filter(g => typeof g === 'string').map(g => txt(g, 20)).slice(0, 8) // page you're on, counts in percent, kept off the Now page
   };
 }
-const blank = () => ({ name: '', goals: {}, books: {}, series: {}, snooze: 0, backedUp: 0, changes: 0, guide: null, log: [], days: [], session: null, owner: '', cloudAt: 0, dirty: false, gone: {}, outbox: {}, daily: {}, notToday: '', picks: {}, seen: 0, seenF: 0, recap: '', recs: null, recTry: 0, nope: [], heard: {}, aim: null, aimAt: 0 });
+const blank = () => ({ name: '', goals: {}, goalsAt: 0, books: {}, series: {}, snooze: 0, backedUp: 0, changes: 0, guide: null, log: [], days: [], session: null, owner: '', cloudAt: 0, dirty: false, gone: {}, outbox: {}, daily: {}, notToday: '', picks: {}, seen: 0, seenF: 0, recap: '', recs: null, recTry: 0, nope: [], heard: {}, aim: null, aimAt: 0 });
 function clean(d) {
   const o = blank();
-  o.name = txt(d.name, 30); o.snooze = +d.snooze || 0; o.backedUp = +d.backedUp || 0; o.changes = +d.changes || 0;
+  o.name = txt(d.name, 30); o.goalsAt = +d.goalsAt || 0; o.snooze = +d.snooze || 0; o.backedUp = +d.backedUp || 0; o.changes = +d.changes || 0;
   if (GUIDE[d.guide?.path]) o.guide = { path: d.guide.path, step: num(+d.guide.step, 0, GUIDE[d.guide.path].length - 1) || 0 };
   for (const [y, g] of Object.entries(d.goals || {})) if (/^\d{4}$/.test(y) && +g > 0) o.goals[y] = Math.round(+g);
   for (const [id, b] of Object.entries(d.books || {})) if (b?.title && /^b[a-z0-9]+$/.test(id)) o.books[id] = tidy(b);
@@ -97,6 +97,7 @@ function save(id, { again, ...patch }, note) {
   const old = D.books[id]; if (!old) return;
   const b = { ...old, ...patch, touched: Date.now() };
   if (patch.pages && b.page && b.status !== 'finished') b.progress = pctOf(b.page, b.pages);
+  if (patch.pages && b.page > b.pages) b.page = b.pages;
   if (patch.status && patch.status !== old.status) {
     b.snooze = 0; b.hide = false;
     // Finished today and changed back? That was a mistake, so return to the same page. Otherwise it's a reread.
@@ -360,7 +361,7 @@ function fill() {
   $('tg').innerHTML = [...new Set([...b.tags, ...Object.keys(used).sort((x, y) => used[y] - used[x]), ...TAGS])].map(t => `<button data-t="${esc(t)}" aria-pressed="${b.tags.includes(t)}">${esc(t)}</button>`).join('');
   $('qt').innerHTML = b.quotes.map((q, i) => `<blockquote>${esc(q)}<span class="row"><button class="link" data-qs="${i}">Share as an image</button><button class="link" data-q="${i}">Remove</button></span></blockquote>`).join('');
   hint('h-tg', b.tags.join(', ')); hint('h-shv', b.shelves.join(', ')); hint('h-qt', b.quotes.length || ''); hint('h-d', b.finished ? 'Finished ' + pretty(b.finished) : b.started ? 'Started ' + pretty(b.started) : '');
-  $('soc').innerHTML = shareBox(b); $('soc').hidden = !$('soc').innerHTML; $('e-rel').value = b.release; $('d1').value = b.started; $('d2').value = b.finished;
+  $('soc').innerHTML = shareBox(b); $('soc').hidden = !$('soc').innerHTML; $('e-rel').value = b.release; $('d1').value = b.started; $('d2').value = b.finished; $('d2').parentElement.hidden = b.status !== 'finished'; $('d1').max = $('d2').max = today();
   $('rr2').innerHTML = (b.reads.length ? `<p class="soft">Also finished ${b.reads.map(d => new Date(d + 'T12:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })).join(', ')}</p>` : '') + (b.status === 'finished' ? '<button data-again>Read it again</button>' : '');
   $('e-title').value = b.title; $('e-author').value = b.author; $('e-series').value = b.series; $('e-no').value = b.no; $('e-pages').value = b.pages || '';
 }
@@ -379,11 +380,13 @@ $('tg').onclick = e => { const t = e.target.closest('[data-t]')?.dataset.t; if (
 $('tf').onsubmit = e => { e.preventDefault(); const t = $('tn').value.trim(), g = D.books[cur].tags; if (t && !g.includes(t)) save(cur, { tags: [...g, t] }); $('tn').value = ''; fill(); };
 $('qf').onsubmit = e => { e.preventDefault(); const q = $('qn').value.trim(); if (q) save(cur, { quotes: [...D.books[cur].quotes, q] }); $('qn').value = ''; fill(); };
 $('qt').onclick = e => { const s = e.target.closest('[data-qs]')?.dataset.qs; if (s != null) { const id = cur; $('dlg').close(); return shareSheet('quote', { id, i: +s }); } const i = e.target.closest('[data-q]')?.dataset.q; if (i != null) { save(cur, { quotes: D.books[cur].quotes.filter((_, n) => n !== +i) }, 'Quote removed.'); fill(); } };
-$('d1').onchange = e => save(cur, { started: date(e.target.value) }); $('d2').onchange = e => save(cur, { finished: date(e.target.value) });
+// Dates have to make sense: nothing in the future, and never finished before it was started
+$('d1').onchange = e => { const v = date(e.target.value), b = D.books[cur], no = v > today() ? 'That date hasn’t happened yet.' : v && b.status === 'finished' && b.finished && v > b.finished ? 'That’s after the day you finished it.' : ''; if (no) toast(no); else save(cur, { started: v }); fill(); };
+$('d2').onchange = e => { const v = date(e.target.value), b = D.books[cur]; if (v > today()) toast('That date hasn’t happened yet.'); else { const early = v && b.started > v; save(cur, { finished: v, ...(early ? { started: '' } : {}) }); if (early) toast('Start date cleared, since it was later than that.'); } fill(); };
 $('rr2').onclick = e => { if (e.target.closest('[data-again]')) { flush(); save(cur, { status: 'reading', again: true }, 'Started a reread.'); fill(); } };
 for (const [id, f] of [['e-title', 'title'], ['e-author', 'author'], ['e-series', 'series'], ['e-no', 'no'], ['e-pages', 'pages']]) $(id).onchange = e => {
   const v = e.target.value.trim(); if (f === 'title' && !v) return fill();
-  save(cur, { [f]: f === 'pages' ? Math.max(0, parseInt(v) || 0) : v, looked: 0 }); fill(); backfill();
+  save(cur, { [f]: f === 'pages' ? Math.min(20000, Math.max(0, parseInt(v) || 0)) : v, looked: 0 }); fill(); backfill();
 };
 $('e-rel').onchange = e => save(cur, { release: date(e.target.value) });
 $('dx').onclick = () => $('dlg').close();
@@ -422,7 +425,7 @@ function sheet(html) { $('sb').innerHTML = html; if (!$('sheet').open) $('sheet'
 function goalSheet() {
   const Y = new Date().getFullYear(), ys = [Y, Y + 1];
   sheet(`<h2>Reading goal</h2><form id="gf" class="in2">${ys.map(y => `<label>Books in ${y}<input id="g${y}" inputmode="numeric" maxlength="4" value="${D.goals[y] || ''}"></label>`).join('')}<div class="row"><button class="go">Save</button><button type="button" data-do="close">Cancel</button></div></form>`);
-  $('gf').onsubmit = e => { e.preventDefault(); for (const y of ys) { const v = parseInt($('g' + y).value); if (v > 0) D.goals[y] = v; else delete D.goals[y]; } store(); $('sheet').close(); draw(); };
+  $('gf').onsubmit = e => { e.preventDefault(); for (const y of ys) { const v = parseInt($('g' + y).value); if (v > 0) D.goals[y] = v; else delete D.goals[y]; } D.goalsAt = Date.now(); store(); $('sheet').close(); draw(); };
 }
 function settings() {
   sheet(`<div class="bh" style="grid-template-columns:minmax(0,1fr) auto"><h2>Settings</h2><button class="go" data-do="close">Done</button></div>
@@ -466,7 +469,7 @@ let onFile; function choose(fn) { onFile = fn; $('file').value = ''; $('file').c
 $('file').onchange = async e => { const f = e.target.files[0]; if (f) { try { onFile(await f.text()); } catch (x) { toast('That file couldn’t be read.'); } } };
 // Combines another copy of the library with this one. The newest version of each book wins, and removed books stay removed.
 function mergeIn(n) {
-  let k = 0;
+  let k = 0; const mine = new Set(Object.keys(D.books));
   for (const [id, t] of Object.entries(n.gone)) { D.gone[id] = Math.max(D.gone[id] || 0, t); if (D.books[id] && D.books[id].touched < t) delete D.books[id]; }
   for (const [id, b] of Object.entries(n.books)) {
     const o = D.books[id]; if (!o && D.gone[id] >= b.touched) continue;
@@ -477,8 +480,24 @@ function mergeIn(n) {
   for (const [k, v] of Object.entries(n.heard)) D.heard[k] = Math.max(D.heard[k] || 0, v);
   if (n.aimAt > D.aimAt) { D.aim = n.aim; D.aimAt = n.aimAt; }
   for (const [g, p] of Object.entries(n.picks)) if (!D.picks[g] || D.picks[g].t < p.t) D.picks[g] = p;
-  D.seen = Math.max(D.seen, n.seen); D.nope = [...new Set([...D.nope, ...n.nope])].slice(-400); D.name = D.name || n.name; D.goals = { ...n.goals, ...D.goals }; D.series = { ...n.series, ...D.series };
-  return k;
+  D.seen = Math.max(D.seen, n.seen); D.nope = [...new Set([...D.nope, ...n.nope])].slice(-400); D.name = D.name || n.name; if (n.goalsAt > D.goalsAt) { D.goals = n.goals; D.goalsAt = n.goalsAt; } else if (n.goalsAt === D.goalsAt) D.goals = { ...n.goals, ...D.goals }; D.series = { ...n.series, ...D.series };
+  joinTwins(mine); return k;
+}
+// The same book added on two phones becomes one, keeping what was written on both
+function joinTwins(mine = new Set()) {
+  const seen = new Map(), key = b => bookKey(b) + '|' + String(b.title).toLowerCase().trim() + '|' + b.no;
+  for (const [id, b] of all().sort((x, y) => mine.has(y[0]) - mine.has(x[0]) || x[1].added - y[1].added)) {
+    const id0 = seen.get(key(b)); if (!id0) { seen.set(key(b), id); continue; }
+    const a = D.books[id0], [n, o] = a.touched >= b.touched ? [a, b] : [b, a], j = { ...n, touched: Date.now(), shared: a.shared || b.shared };
+    for (const f of ['author', 'series', 'no', 'year', 'pages', 'cover', 'isbn', 'source', 'review', 'dnf', 'started', 'finished', 'release', 'len']) j[f] ||= o[f];
+    for (const f of ['rating', 'spice', 'pct']) j[f] ??= o[f];
+    for (const f of ['tags', 'shelves', 'quotes', 'reads', 'moods', 'gen']) j[f] = [...new Set([...n[f], ...o[f]])];
+    j.notes = [...n.notes, ...o.notes.filter(x => !n.notes.some(y => y.at === x.at && y.x === x.x))].sort((x, y) => x.at - y.at);
+    // A copy you've started or finished says more than one you only want
+    const waits = x => ['want', 'owned'].includes(x.status); if (waits(n) && !waits(o)) Object.assign(j, { status: o.status, progress: o.progress, page: o.page, pos: o.pos, hide: o.hide });
+    else if (n.status === o.status && o.progress > n.progress) Object.assign(j, { progress: o.progress, page: o.page, pos: o.pos });
+    D.books[id0] = tidy(j); delete D.books[id]; D.gone[id] = Date.now(); for (const l of D.log) if (l.id === id) l.id = id0; if (D.session?.id === id) D.session.id = id0;
+  }
 }
 function restore(text) {
   let d; try { d = JSON.parse(text); } catch (e) { } if (d?.app !== 'verso') return toast('That isn’t a Verso backup file.');
@@ -557,4 +576,4 @@ addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvent 
 // A link ending in #sam greets Sam. Names come from the link, never from this code.
 try { const n = decodeURIComponent(location.hash.slice(1)).replace(/[^\p{L} '-]/gu, '').trim(); if (n && !D.name) { D.name = n[0].toUpperCase() + n.slice(1, 30); store(); } } catch (e) { }
 if ('serviceWorker' in navigator && isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
-addEventListener('DOMContentLoaded', () => { go('home'); backfill(); }); // once every script is in
+addEventListener('DOMContentLoaded', () => { joinTwins(); go('home'); backfill(); }); // once every script is in
