@@ -137,8 +137,9 @@ const lite = c => c.replace(/^(https:\/\/covers\.openlibrary\.org\/b\/.*)-L\.jpg
 const art = (b, small) => `<span>${esc(b.title)}</span>${b.cover ? `<img src="${esc(small ? lite(b.cover) : b.cover)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}`;
 const coverBtn = (id, b, small) => `<button class="cover" data-open="${esc(id)}" style="background:${tint(b.title)}" aria-label="${esc(b.title)}">${art(b, small)}</button>`;
 const coverPic = (b, small) => `<span class="cover" style="background:${tint(b.title)}" aria-hidden="true">${art(b, small)}</span>`;
+const working = new Set(), hostOf = u => { try { return new URL(u).hostname; } catch (e) { return ''; } }; // picture servers that have answered since Verso opened
 addEventListener('error', e => { if (e.target.tagName === 'IMG') badCover(e.target); }, true); // missing cover: show the drawn one
-document.addEventListener('load', e => { if (e.target.tagName === 'IMG' && e.target.closest('.cover') && e.target.naturalWidth < 20) badCover(e.target); }, true);
+document.addEventListener('load', e => { if (e.target.tagName === 'IMG' && e.target.closest('.cover')) { if (e.target.naturalWidth < 20) badCover(e.target, true); else working.add(hostOf(e.target.src)); } }, true);
 const stars = b => `<span class="st" style="--p:${(b.rating || 0) * 20}%" role="img" aria-label="${rated(b) ? b.rating + ' stars' : 'Not rated'}">★★★★★</span>`;
 const opts = (o, v) => Object.entries(o).map(([k, t]) => `<option value="${esc(k)}"${k === String(v) ? ' selected' : ''}>${esc(t)}</option>`).join('');
 const srcOpts = v => opts({ '': 'Choose', ...Object.fromEntries([...new Set([...SRC, ...all().map(([, b]) => b.source).filter(Boolean)])].map(s => [s, s])), '+other': 'Somewhere else' }, v || '');
@@ -192,9 +193,10 @@ async function backfill() {
   } finally { filling = false; draw(true); }
 }
 // A cover address that doesn't load, or loads as a blank dot, is looked up again
-function badCover(img) {
+// If its server isn't answering at all, that's an outage: keep the address and try again next time
+function badCover(img, blank) {
   const src = img.getAttribute('src'); img.remove();
-  if (!navigator.onLine || deadCovers.has(src) || !src.startsWith('https:')) return; deadCovers.add(src);
+  if (!navigator.onLine || deadCovers.has(src) || !src.startsWith('https:') || (!blank && !working.has(hostOf(src)))) return; deadCovers.add(src);
   let n = 0; for (const [id, b] of all()) if (b.cover === src || lite(b.cover) === src) { D.books[id] = { ...b, cover: '', v: 2 }; n++; }
   if (n) { store(); backfill(); }
 }

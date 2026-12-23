@@ -1,6 +1,6 @@
 /* sw.js: keeps a copy of the app on the phone so it opens offline.
    It asks the internet first, so updates arrive by themselves. */
-const CACHE = 'verso-17', COVERS = 'verso-covers';
+const CACHE = 'verso-18', COVERS = 'verso-covers';
 const FILES = ['./', 'index.html', 'style.css', 'search.js', 'extras.js', 'app.js', 'social.js', 'circle.js', 'club.js', 'recs.js', 'start.js', 'shelf.js', 'wheel.js', 'bell.js', 'privacy.html', 'gloock.woff2', 'instrument.woff2', 'icon-180.png', 'manifest.webmanifest', 'manifest-android.webmanifest'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n !== CACHE && n !== COVERS).map(n => caches.delete(n)))).then(() => self.clients.claim())));
