@@ -38,7 +38,7 @@ function rankRecs(found, L, B, nope = []) {
     const fit = gen.reduce((s, k) => s + (W[k] || 0) / top, 0) / Math.sqrt(gen.length + 1), avg = (r.avg * r.n + 3.8 * 20) / (r.n + 20);
     const why = L.map(([, b]) => ({ b, k: (b.gen || []).filter(k => gen.includes(k)) })).sort((x, y) => (lastName(y.b.author) === a) - (lastName(x.b.author) === a) || y.k.length / Math.sqrt((y.b.gen || []).length || 1) - x.k.length / Math.sqrt((x.b.gen || []).length || 1) || y.b.rating - x.b.rating)[0];
     if (!why || (!good[a] && !why.k.length)) continue;
-    out.push({ r, a, fav: why.b.title, s: fit * 2 + (avg - 3.8) * 1.6 + Math.log10(r.log + 10) * .25 + (good[a] ? .7 : 0), why: good[a] ? `You gave ${why.b.title} by the same author ${why.b.rating} stars.` : `Because you gave ${why.b.title} ${why.b.rating} stars. Also ${why.k.slice(0, 3).map(k => GEN[k][2]).join(', ').replace(/, ([^,]*)$/, ' and $1')}.` });
+    out.push({ r, a, fav: why.b.title, s: why.k.length / Math.max(1, (why.b.gen || []).length) * 1.5 + fit * 2 + (avg - 3.8) * 1.6 + Math.log10(r.log + 10) * .25 + (good[a] ? .7 : 0), why: good[a] ? `You gave ${why.b.title} by the same author ${why.b.rating} stars.` : `Because you gave ${why.b.title} ${why.b.rating} stars. Also ${why.k.slice(0, 3).map(k => GEN[k][2]).join(', ').replace(/, ([^,]*)$/, ' and $1')}.` });
   }
   // Take turns between favorites, best rated first, so one genre can't fill the list. No author more than twice.
   const lanes = new Map(L.map(([, b]) => [b.title, []])), per = {}, pick = []; for (const x of out.sort((p, q) => q.s - p.s)) lanes.get(x.fav)?.push(x);
