@@ -84,7 +84,8 @@ async function loadActivity(again) {
     const mine = k => rows(F.query(col(k), F.where('to', '==', user.uid), F.orderBy('at', 'desc'), F.limit(k === 'likes' ? 15 : 25)));
     const [a, b] = await Promise.all([mine('replies'), mine('likes'), P.groups && !again ? 0 : loadGroups(), P.follows && !again ? 0 : loadPeople()]); P.act = [...a, ...b.map(x => ({ ...x, like: true }))].filter(x => x.uid !== user.uid).sort(byTime);
     await loadBell();
-  } catch (e) { P.act ||= []; } finally { loadActivity.on = false; } draw(); dots();
+    P.actDown = false;
+  } catch (e) { P.actDown = !P.act; } finally { loadActivity.on = false; } draw(); dots();
 }
 const invites = () => (P.groups || []).filter(x => !x.m.ok && !P.blocks?.has(x.g.uid));
 /* ---------- Links people can send ---------- */
@@ -116,7 +117,7 @@ async function loadGroups() {
 async function pushGroups() { for (const x of P.groups || []) { const n = myN(x); if (x.m.ok && (n !== x.m.n || x.g.book?.key && stale(x.g, x.m))) { await F.updateDoc(ref('members', x.m.id), { n, at: F.serverTimestamp() }); x.m.n = n; x.m.at = null; } } }
 const groupRow = x => { const n = myN(x), T = x.g.kind === 'challenge' ? x.g.prompts.length : 100, club = x.g.kind === 'club'; return `<button class="grp" data-group="${esc(x.g.id)}">${x.g.book?.key ? `<span>${coverPic({ ...x.g.book, cover: goodCover(x.g.book.cover) })}</span>` : ''}<span><b class="ti">${esc(x.g.title)}</b><span class="bar"><i style="width:${T ? n / T * 100 : 0}%"></i></span><span class="soft small">${club ? x.g.book?.key ? esc(x.g.book.title) + ', ' + n + '%' + (x.g.due ? '. ' + dueText(x.g.due) : '') : 'No book yet' : x.g.kind === 'buddy' ? n + '% read' : `${n} of ${T} done`}</span></span></button>`; };
 function togetherTab() {
-  if (!P.groups) { loadGroups().catch(e => { P.groups = []; toast(say(e)); }).then(() => { draw(); dots(); }); return '<p class="soft">Loading…</p>'; }
+  if (!P.groups) { loadGroups().catch(e => { P.groups = []; if (!lose('groups', e)) toast(say(e)); }).then(() => { draw(); dots(); }); return '<p class="soft">Loading…</p>'; }
   const I = invites(), J = P.groups.filter(x => x.m.ok), B = J.filter(x => x.g.kind === 'buddy'), H = J.filter(x => x.g.kind === 'challenge'), K = J.filter(x => x.g.kind === 'club');
   return (I.length ? `<section class="block"><h2>Invites</h2>${I.map(x => `<div class="person" style="align-items:center"><span>@${esc(x.g.user)} invited you to ${{ buddy: 'read', club: 'the book club', challenge: 'the challenge' }[x.g.kind]} <b>${esc(x.g.title)}</b></span><span class="row"><button class="go" data-group="${esc(x.g.id)}">See it</button><button data-leave="${esc(x.g.id)}">No thanks</button></span></div>`).join('')}</section>` : '')
     + `<section class="block"><h2>Buddy reads</h2>${B.map(groupRow).join('') || '<p class="soft">Read the same book with someone. Notes stay hidden until you reach that spot.</p>'}<div style="margin-top:14px"><button class="go" data-do="newbuddy">Start a buddy read</button></div></section>

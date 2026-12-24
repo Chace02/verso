@@ -118,7 +118,7 @@ function plainInfo(t) {
   const br = /installed app/.test(t) ? 'Home Screen app' : /EdgA?\/|EdgiOS/.test(t) ? 'Edge' : /SamsungBrowser/.test(t) ? 'Samsung Internet' : /Firefox|FxiOS/.test(t) ? 'Firefox' : /Chrome|CriOS/.test(t) ? 'Chrome' : /Safari/.test(t) ? 'Safari' : '';
   return [dev, and ? 'Android ' + and : osv ? (dev === 'iPad' ? 'iPadOS ' : 'iOS ') + osv : '', br, v ? 'app version ' + v : ''].filter(x => x && !(x === 'Android' && and)).join(', ') || t;
 }
-const deviceInfo = () => clip(`Version 31, ${installed ? 'installed app' : 'browser'}, ${innerWidth}x${innerHeight}, ${navigator.userAgent}`, 290);
+const deviceInfo = () => clip(`Version 32, ${installed ? 'installed app' : 'browser'}, ${innerWidth}x${innerHeight}, ${navigator.userAgent}`, 290);
 document.addEventListener('toggle', e => { if (e.target.id === 'fbdone') P.fbDone = e.target.open; }, true); // stays open while the page refreshes
 function answerSheet(x) {
   sheet(`<form id="fa" class="step" style="min-height:0">${sheetTop('Answer')}<p class="rt">${esc(x.text)}</p><label class="lab">Status<select id="fa1">${opts({ '': 'None', ...(x.kind === 'idea' ? FST : BST) }, x.status)}</select></label><label class="lab">Reply, if you want<textarea id="fa2" rows="3" maxlength="500">${esc(x.answer)}</textarea></label><div class="row"><button class="go">Save</button></div></form>`);

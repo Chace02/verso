@@ -34,12 +34,12 @@ function dots() { // the number on the bell, and dots for things waiting on an a
   for (const b of $('rtabs').children) b.classList.toggle('dot', { together: inv > 0, feed: ask > 0, feedback: P.newF }[b.dataset.rt] || false);
 }
 function drawBell() {
-  const el = $('bell'); if (!user || !me) return el.innerHTML = '<p class="soft">Sign in under Readers to see notifications.</p>'; if (!P.act) { el.innerHTML = '<p class="soft">Loading…</p>'; return; }
+  const el = $('bell'); if (!user || !me) return el.innerHTML = '<p class="soft">Sign in under Readers to see notifications.</p>'; if (!P.act) { el.innerHTML = P.actDown ? noSignal('Notifications') : '<p class="soft">Loading…</p>'; return; }
   const L = bellList(), row = x => `<div class="nt${x.at > bellWas ? ' new' : ''}"><button class="note" data-nt="${esc(x.id)}">${face(x.who)}<span>${x.html}${x.at ? `<br><span class="soft small">${when({ toMillis: () => x.at })}</span>` : ''}</span></button>${x.extra}</div>`, fresh = L.filter(x => x.at > bellWas), old = L.filter(x => x.at <= bellWas);
   el.innerHTML = !L.length ? '<div class="panel empty"><h2>Nothing yet</h2><p class="soft">Likes, replies, follows, invites and club news show up here.</p></div>' : (fresh.length ? `<h2>New</h2>${fresh.map(row).join('')}` : '') + (old.length ? `<h2 style="margin-top:${fresh.length ? 28 : 0}px">Earlier</h2>${old.map(row).join('')}` : '');
   const top = Math.max(D.seen, ...L.map(x => x.at)); if (top > D.seen) { D.seen = top; quiet = true; store(); quiet = false; setTimeout(dots); }
 }
-function openBell() { bellFrom = view === 'bell' ? bellFrom : view; bellWas = D.seen; go('bell'); loadActivity(true); }
+function openBell() { bellFrom = view === 'bell' ? bellFrom : view; bellWas = D.seen; P.actDown = false; go('bell'); loadActivity(true); }
 function reportSheet(x) {
   sheet(`<div class="step" style="min-height:0">${sheetTop('Report')}<p>About @${esc(x.user)}: <b>${esc(x.reason)}</b></p><p class="ans">${esc(x.text || 'No text')}</p><p class="soft small">${{ reviews: 'A review', replies: 'A reply', lists: 'A list', notes: 'A note in a buddy read or club', feedback: 'Feedback', users: 'The account itself' }[x.what.split('/')[0]] || esc(x.what)}</p><button class="go big" id="rpd">Nothing wrong, close it</button>${/^users\//.test(x.what) ? '' : '<button class="big" id="rpr">Remove it for everyone</button>'}<button class="big" id="rpb">Ban the account</button><button class="link" id="rpp">See their profile</button></div>`);
   const shut = () => F.deleteDoc(ref('reports', x.id)).then(() => { P.reports = P.reports.filter(y => y.id !== x.id); draw(); }), whose = async () => { const d = await F.getDoc(ref('usernames', x.user)); return d.exists() ? d.data().uid : null; };

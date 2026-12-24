@@ -75,7 +75,7 @@ async function syncNow() {
   } catch (e) { P.syncError = say(e); } finally { syncing = false; quiet = true; store(); quiet = false; draw(); }
 }
 document.addEventListener('visibilitychange', () => { if (user && (document.hidden ? D.dirty : true)) syncNow(); });
-addEventListener('online', () => syncNow());
+addEventListener('online', () => { syncNow(); if (LOST.size || P.down || P.actDown || authReady === false) retry(); });
 
 /* ---------- Sharing a review on Between Pages ---------- */
 const slug = b => { const k = bookKey(b).replace('|', ' ').trim().replace(/[^a-z0-9]+/g, '-').slice(0, 110); return /[a-z0-9]/.test(squash(b.title)) ? k : 'x' + [...String(b.title + b.author)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(36); };
@@ -143,19 +143,26 @@ function mixed(L, none) {
 }
 const personRow = (uid, name, extra = '') => `<div class="person" data-uid="${esc(uid)}" data-user="${esc(name)}"><button class="link" data-person>${face(name)}@${esc(name)}</button><span class="row">${extra}</span></div>`;
 
+const noSignal = what => `<div class="panel empty"><p>${navigator.onLine ? what + ' didn’t load. Your own library works as usual.' : 'No connection right now. Your own library works as usual.'}</p><button class="go" data-do="retry">Try again</button></div>`;
+// Lists that couldn't load for lack of signal, so an empty one is never mistaken for "you have none"
+const LOST = new Set(), TABOF = { feed: 'feed', recent: 'discover', match: 'discover', groups: 'together', fb: 'feedback' };
+const lose = (name, e) => (!navigator.onLine || e.code === 'unavailable') && !!LOST.add(name);
+function refetch() { for (const n of LOST) P[n] = null; if (LOST.has('match')) P.same = P.picks = null; LOST.clear(); P.down = P.actDown = false; }
+function retry() { refetch(); if (authReady === false) authReady = null; if (view === 'bell') loadActivity(true); if (view === 'readers' || view === 'bell') draw(); }
 function drawReaders() {
   const el = $('readers'); $('rtabs').hidden = !(user && me && !P.page);
-  if (authReady !== true) { el.innerHTML = authReady === false ? '<div class="panel empty"><p>Readers needs a connection. Your own library works as usual.</p><button class="go" data-do="readers">Try again</button></div>' : '<p class="soft">Loading…</p>'; if (authReady === null) { authReady = undefined; cloud().then(() => authReady = true, () => authReady = false).then(draw); } return; }
+  if (authReady !== true) { el.innerHTML = authReady === false ? noSignal('Readers') : '<p class="soft">Loading…</p>'; if (authReady === null) { authReady = undefined; cloud().then(() => authReady = true, () => authReady = false).then(draw); } return; }
   if (P.page?.lid) return el.innerHTML = listPage();
   if (!user) return el.querySelector('#af') ? null : signForm(el);
   if (!me) return el.querySelector('#uf') ? null : nameForm(el);
   for (const b of $('rtabs').children) b.setAttribute('aria-pressed', b.dataset.rt === P.tab);
   if (drawReaders.was !== P.tab && !P.page) { drawReaders.was = P.tab; $('rtabs').querySelector('[aria-pressed=true]')?.scrollIntoView({ inline: 'center', block: 'nearest' }); }
   if (!el.querySelector('#af,#uf') && document.activeElement?.closest?.('#readers') && /INPUT|TEXTAREA/.test(document.activeElement.tagName)) return; // someone is typing. The sign-in form doesn't count: pressing Enter leaves the cursor in it
-  if (!P.follows) { loadPeople(); el.innerHTML = '<p class="soft">Loading…</p>'; return; }
+  if (!P.follows) { if (P.down) return el.innerHTML = noSignal('Readers'); loadPeople(); el.innerHTML = '<p class="soft">Loading…</p>'; return; }
   if (P.link) setTimeout(useLink); loadLikes(); dots();
   const top = verified() ? '' : `<div class="nudge"><p>Confirm your email to post and follow. We sent a link to ${esc(user.email)}. Check spam if you don’t see it.</p><div class="row"><button class="go" data-do="checkmail">I’ve confirmed it</button><button data-do="sendmail">Send it again</button></div></div>`;
   if (P.page) return el.innerHTML = top + (P.page.cmp ? comparePage() : P.page.key ? bookPage() : P.page.gid ? groupPage() : personPage());
+  if ([...LOST].some(n => TABOF[n] === P.tab)) return el.innerHTML = noSignal('This page');
   if (P.tab === 'feedback') el.innerHTML = top + feedbackTab();
   else if (P.tab === 'together') el.innerHTML = top + togetherTab();
   else if (P.tab === 'feed') {
@@ -179,7 +186,7 @@ function drawReaders() {
     <section class="block"><h2>Following</h2>${P.follows.size ? [...P.follows.values()].map(f => personRow(f.to, f.toUser, f.ok ? '' : '<span class="soft small">Requested</span>')).join('') : '<p class="soft">No one yet.</p>'}</section>
     <section class="block"><h2>Followers</h2>${P.followers.length ? P.followers.map(f => personRow(f.from, f.fromUser, (P.follows.has(f.from) ? '' : followBtn(f.from, false, 'Follow back')) + `<button data-no="${esc(f.id)}">Remove</button>`)).join('') : '<p class="soft">No one yet.</p>'}</section>
     ${P.blocks.size ? `<section class="block"><h2>Blocked</h2>${[...P.blocks].map(([u, n]) => `<div class="person"><span>@${esc(n)}</span><button data-unblock="${esc(u)}">Unblock</button></div>`).join('')}</section>` : ''}
-    <section class="block"><h2>Account</h2><p class="soft">Signed in as ${esc(user.email)}</p><div class="row" style="margin-top:10px"><button data-do="signout">Sign out</button><button data-do="deleteaccount">Delete account</button></div><p class="small" style="margin-top:14px"><a href="privacy.html" target="_blank" rel="noopener" style="color:inherit">Privacy and community rules</a></p></section>`;
+    <section class="block"><h2>Account</h2><p class="soft">Signed in as ${esc(user.email)}</p><div class="row" style="margin-top:10px"><button data-do="signout">Sign out</button><button data-do="deleteaccount">Delete account</button></div><p class="small" style="margin-top:14px"><a href="privacy.html" target="_blank" rel="noopener" style="color:inherit;display:inline-block;padding:10px 0">Privacy and community rules</a></p></section>`;
   }
 }
 function signForm(el) {
@@ -215,12 +222,13 @@ async function loadPeople() {
   try {
     const [a, b, c] = await Promise.all([rows(F.query(col('follows'), F.where('from', '==', user.uid), F.limit(300))), rows(F.query(col('follows'), F.where('to', '==', user.uid), F.limit(300))), rows(F.query(col('users', user.uid, 'blocks'), F.limit(300)))]);
     P.follows = new Map(a.map(f => [f.to, f])); P.requests = b.filter(f => !f.ok); P.followers = b.filter(f => f.ok); P.blocks = new Map(c.map(x => [x.id, x.user]));
-  } catch (e) { toast(say(e)); $('readers').innerHTML = `<p class="soft">${say(e)}</p>`; return; } finally { loadPeople.on = false; }
+    P.down = false;
+  } catch (e) { P.down = !P.follows; } finally { loadPeople.on = false; }
   draw();
 }
 const byTime = (a, b) => (b.at?.toMillis?.() || 0) - (a.at?.toMillis?.() || 0);
 const of = (uid, pub, n) => F.query(col('reviews'), F.where('uid', '==', uid), ...(pub ? [F.where('priv', '==', false)] : []), F.orderBy('at', 'desc'), F.limit(n));
-async function once(name, fn) { if (once[name]) return; once[name] = true; try { P[name] = await fn(); } catch (e) { P[name] = []; toast(say(e)); } finally { once[name] = false; } draw(); }
+async function once(name, fn) { if (once[name]) return; once[name] = true; try { P[name] = await fn(); } catch (e) { P[name] = []; if (!lose(name, e)) toast(say(e)); } finally { once[name] = false; } draw(); }
 const loadFeed = () => once('feed', async () => {
   const f = [...P.follows.values()].filter(x => x.ok), pub = f.filter(x => !x.priv).map(x => x.to), jobs = f.filter(x => x.priv).slice(0, 20).map(x => rows(of(x.to, false, 8)).catch(() => []));
   for (let i = 0; i < pub.length; i += 30) jobs.push(rows(F.query(col('reviews'), F.where('uid', 'in', pub.slice(i, i + 30)), F.where('priv', '==', false), F.orderBy('at', 'desc'), F.limit(30))));
@@ -327,7 +335,7 @@ const SOCIAL = {
   movefile: async () => { const was = D.backedUp; await backup(); if (D.backedUp !== was) { mvFile = true; mvStep = 1; moveSheet(); } },
   movecopy: async () => { try { await navigator.clipboard.writeText(NEWHOME + 'app/'); toast('Copied. Now paste it in Safari.'); } catch (e) { toast('Type this into Safari: betweenpages.web.app/app'); } },
   haveit: haveIt, havesign: () => { $('sheet').close(); P.mode = 'in'; $('readers').innerHTML = ''; go('readers'); }, havefile: () => { $('sheet').close(); choose(restore); },
-  readers: () => { $('dlg').close(); $('sheet').close(); if (authReady === false) authReady = null; go('readers'); },
+  retry, readers: () => { $('dlg').close(); $('sheet').close(); if (authReady === false) authReady = null; go('readers'); },
   signinmode: () => { P.mode = 'in'; $('readers').innerHTML = ''; draw(); }, signupmode: () => { P.mode = 'up'; $('readers').innerHTML = ''; draw(); },
   forgot: () => {
     sheet(`<form id="fp" class="step" style="min-height:0"><h2>Reset your password</h2><p>We’ll email you a link to choose a new one.</p><label class="lab">Email<input id="fe" type="email" autocomplete="email" required value="${esc($('ae')?.value.trim() || '')}"></label><p id="fm" role="alert"></p><div class="row"><button class="go">Send the link</button><button type="button" data-do="close">Cancel</button></div></form>`);
@@ -348,7 +356,7 @@ const SOCIAL = {
 };
 $('v-readers').addEventListener('click', e => {
   const t = e.target.closest('button'); if (!t) return; const d = t.dataset, c = t.closest('[data-uid]'), uid = c?.dataset.uid, name = c?.dataset.user, find = () => [...(P.feed || []), ...(P.recent || []), ...(P.same || []), ...(P.page?.list || [])].find(r => r.id === c.dataset.rid);
-  if (d.rt) { P.tab = d.rt; P.page = null; if (d.rt === 'feed' && t.closest('#rtabs')) { P.feed = null; P.follows = null; } if (d.rt === 'feedback' && t.closest('#rtabs')) { P.fb = null; P.fbSent = ''; P.fbDone = false; } if (d.rt === 'together' && t.closest('#rtabs')) P.groups = null; if (d.rt === 'discover' && Date.now() - P.fresh > 12e4) { P.recent = P.match = P.same = P.picks = null; P.fresh = Date.now(); } draw(); scrollTo(0, 0); }
+  if (d.rt) { refetch(); P.tab = d.rt; P.page = null; if (d.rt === 'feed' && t.closest('#rtabs')) { P.feed = null; P.follows = null; } if (d.rt === 'feedback' && t.closest('#rtabs')) { P.fb = null; P.fbSent = ''; P.fbDone = false; } if (d.rt === 'together' && t.closest('#rtabs')) P.groups = null; if (d.rt === 'discover' && Date.now() - P.fresh > 12e4) { P.recent = P.match = P.same = P.picks = null; P.fresh = Date.now(); } draw(); scrollTo(0, 0); }
   if ('person' in d) openPerson(uid, name); if ('follow' in d) follow(uid || P.page.uid, name || P.page.name); if ('unfollow' in d) unfollow(uid || P.page.uid);
   if ('more' in d) moreSheet(uid, name, c.dataset.rid, find()?.text || P.page?.info?.bio || '');
   if ('reveal' in d) { t.previousElementSibling.hidden = false; t.remove(); }

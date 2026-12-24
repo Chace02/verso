@@ -6,7 +6,7 @@ const shelves = () => [...new Set(all().flatMap(([, b]) => b.shelves))].sort((a,
 function selecting(on) { sel = on ? new Set() : null; $('selb').textContent = on ? 'Done' : 'Select'; $('v-library').classList.toggle('sel', !!on); selBar(); draw(); }
 function selBar() {
   $('selbar').hidden = !sel || view !== 'library'; if (!sel) return; const n = sel.size;
-  $('selbar').innerHTML = `<p><b>${n ? plural(n, 'book') + ' selected' : 'Tap the books you want'}</b><button class="link" data-s="all">Select all</button></p><div class="scroll">${[['status', 'Status'], ['post', 'Post reviews'], ['shelf', 'Shelf'], ['tag', 'Tag'], ['source', 'Where'], ['remove', 'Remove']].map(([k, t]) => `<button data-s="${k}" ${n ? '' : 'disabled'}>${t}</button>`).join('')}</div>`;
+  $('selbar').innerHTML = `<p><b>${n ? plural(n, 'book') + ' selected' : 'Tap the books you want'}</b><button class="link" data-s="all">${allPicked() ? 'Clear' : 'Select all'}</button></p><div class="scroll">${[['status', 'Status'], ['post', 'Post reviews'], ['shelf', 'Shelf'], ['tag', 'Tag'], ['source', 'Where'], ['remove', 'Remove']].map(([k, t]) => `<button data-s="${k}" ${n ? '' : 'disabled'}>${t}</button>`).join('')}</div>`;
 }
 $('selb').onclick = () => selecting(!sel);
 $('list').addEventListener('click', e => { // while selecting, a tap picks a book instead of opening it
@@ -19,10 +19,11 @@ function bulk(change, msg) {
   D.changes += n; $('sheet').close(); selecting(false); store(); draw(); toast(msg(n), 'Undo', () => { for (const id in before) D.books[id] = { ...before[id], touched: Date.now() }; store(); draw(); });
 }
 // The same steps as changing one book, except finish dates are left empty rather than guessed
+const shownIds = () => [...document.querySelectorAll('#list [data-open]')].map(b => b.dataset.open), allPicked = () => { const L = shownIds(); return L.length > 0 && L.every(id => sel.has(id)); };
 const toStatus = s => b => s === b.status ? {} : { status: s, hide: false, snooze: s === 'finished' ? NEVER : 0, ...(s === 'finished' ? { progress: 100, page: b.pages, pos: b.len } : {}), ...(b.status === 'finished' ? { finished: '', ...(s === 'reading' && b.finished ? { reads: [...b.reads, b.finished] } : {}), ...(s === 'reading' ? { progress: 0, page: 0, pos: 0 } : {}) } : {}), ...(s === 'reading' && (!b.started || b.status === 'finished') ? { started: today() } : {}) };
 $('selbar').onclick = e => {
   const k = e.target.closest('[data-s]')?.dataset.s; if (!k) return;
-  if (k === 'all') { document.querySelectorAll('#list [data-open]').forEach(b => sel.add(b.dataset.open)); draw(); return selBar(); }
+  if (k === 'all') { const clear = allPicked(); shownIds().forEach(id => clear ? sel.delete(id) : sel.add(id)); draw(); return selBar(); }
   const choices = (t, L, extra = '') => sheet(`<div class="step" style="min-height:0"><h2>${t}</h2><div class="in2">${L.map(([v, n]) => `<button class="big" data-v2="${esc(v)}">${esc(n)}</button>`).join('')}</div>${extra}<button class="link" data-do="close">Cancel</button></div>`);
   const typed = (label, ph) => `<form id="sxf" class="row"><input id="sxn" maxlength="30" placeholder="${ph}" aria-label="${label}" autocomplete="off"><button class="go">Add</button></form>`;
   const wire = fn => { $('sb').querySelectorAll('[data-v2]').forEach(b => b.onclick = () => fn(b.dataset.v2)); if ($('sxf')) $('sxf').onsubmit = ev => { ev.preventDefault(); const v = $('sxn').value.trim(); if (v) fn(v); }; };
