@@ -162,6 +162,7 @@ button:disabled{opacity:.55}
 .li>.cover{width:48px;font-size:8px}.li p>.link{margin-right:10px;padding:0;min-height:36px}
 .cnl{list-style:none;margin:0;padding:0}.cnl li{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
 #readers details{border-bottom:1px solid var(--line)}#readers summary{padding:10px 0}#readers details .rep:last-child{border:0}
+#fbdone summary{display:flex;align-items:center;gap:12px;cursor:pointer;list-style:none;min-height:52px}#fbdone summary::-webkit-details-marker{display:none}#fbdone summary h2{margin:0}#fbdone summary span{color:var(--soft)}#fbdone summary::after{content:'';margin-left:auto;margin-right:6px;width:9px;height:9px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg)}#fbdone[open] summary::after{transform:rotate(-135deg)}
 .fb{display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px;padding:14px 0;border-bottom:1px solid var(--line)}.fb>div:only-child{grid-column:1/-1}.fb .link{padding:0;margin-right:12px;min-height:36px}.up{align-self:start;width:54px;padding:6px 0;line-height:1.2}.up.on{background:var(--mint);color:var(--deep);border-color:transparent}
 .pill{background:var(--panel);color:var(--ink);border-radius:10px;padding:2px 9px;margin-left:6px;font-weight:600}.ans{background:var(--deep);border-radius:12px;padding:10px 14px;margin-top:8px;white-space:pre-line}
 

@@ -1,7 +1,7 @@
 /* sw.js: keeps a copy of the app on the phone so it opens offline.
    It opens from the saved copy, so it's instant on any signal. A new version downloads as one
    complete set in the background, so files from two versions never mix. Change the number below to release one. */
-const CACHE = 'verso-30', COVERS = 'verso-covers';
+const CACHE = 'verso-31', COVERS = 'verso-covers';
 const FILES = ['./', 'index.html', 'style.css', 'search.js', 'extras.js', 'move.js', 'app.js', 'social.js', 'circle.js', 'club.js', 'recs.js', 'news.js', 'start.js', 'shelf.js', 'wheel.js', 'bell.js', 'firebase.js', 'privacy.html', 'gloock.woff2', 'instrument.woff2', 'icon-180.png', 'manifest.webmanifest', 'manifest-android.webmanifest'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n !== CACHE && n !== COVERS).map(n => caches.delete(n)))).then(() => self.clients.claim())));

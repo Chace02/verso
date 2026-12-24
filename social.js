@@ -163,13 +163,14 @@ function drawReaders() {
     el.innerHTML = top + (P.requests.length ? `<section class="block"><h2>Follow requests</h2>${P.requests.map(r => personRow(r.from, r.fromUser, `<button class="go" data-ok="${esc(r.id)}">Approve</button><button data-no="${esc(r.id)}">Decline</button>`)).join('')}</section>` : '') + `<section class="block">${P.follows.size ? mixed(P.feed, 'Nothing from the people you follow yet.') : '<div class="panel empty"><h2>Follow a few readers</h2><p class="soft">Their reviews show up here.</p><div class="row"><button class="go" data-rt="discover">Find readers</button><button data-do="invite">Invite a friend</button></div></div>'}</section>`;
   } else if (P.tab === 'discover') {
     if (!P.recent) loadRecent(); if (!P.match) loadMatches();
-    const twins = P.same?.filter(r => okReview(r) && !P.follows.has(r.uid)).slice(0, 12), shown = new Set(twins?.map(r => r.id));
+    const twins = P.same?.filter(r => okReview(r) && !P.follows.has(r.uid)).slice(0, 12), shown = new Set(twins?.map(r => r.id)), latest = (P.recent || []).filter(r => okReview(r) && !shown.has(r.id));
     el.innerHTML = top + `<form id="psf" class="row"><input id="ps1" type="search" placeholder="Username" aria-label="Find a reader by username" autocapitalize="none" autocomplete="off" maxlength="21" value="${esc(P.q || '')}"><button class="go">Find</button></form>${P.found ? P.found.length ? P.found.map(u => personRow(u.id, u.username, followBtn(u.id, u.private))).join('') : '<p class="soft" style="margin-top:12px">No one with that username.</p>' : ''}
     ${newsBlock()}
-    <section class="block"><h2>Readers like you</h2>${!P.match ? '<p class="soft">Comparing ratings…</p>' : P.match.length ? P.match.map(m => personRow(m.uid, m.user, `<span class="soft small">${m.pct}% match on ${plural(m.n, 'book')}</span>${followBtn(m.uid)}`)).join('') : '<p class="soft">Rate more books, and people who rated the same ones will show up here as they join.</p>'}</section>
+    ${P.match?.length ? `<section class="block"><h2>Readers like you</h2>${P.match.map(m => personRow(m.uid, m.user, `<span class="soft small">${m.pct}% match on ${plural(m.n, 'book')}</span>${followBtn(m.uid)}`)).join('')}</section>` : ''}
     ${picksBlock()}
-    <section class="block"><h2>On books you’ve reviewed</h2><p class="soft small">From readers you don’t follow yet.</p>${cards(twins, 'Nothing yet. When someone new reviews a book you’ve rated or reviewed, it shows up here.')}</section>
-    <section class="block"><h2>Latest reviews</h2>${mixed(P.recent?.filter(r => !shown.has(r.id)), 'No public reviews yet. Yours could be the first.')}</section>`;
+    ${twins?.length ? `<section class="block"><h2>On books you’ve reviewed</h2><p class="soft small">From readers you don’t follow yet.</p>${cards(twins)}</section>` : ''}
+    ${P.recent && !latest.length ? '' : `<section class="block"><h2>Latest reviews</h2>${mixed(P.recent && latest)}</section>`}
+    ${P.match && !P.match.length && !twins?.length ? '<div class="panel empty" style="margin-top:28px"><h2>Better with friends</h2><p class="soft">As more people join, you’ll see readers with your taste here, and what they thought of books you’ve read.</p><button class="go" data-do="invite">Invite a friend</button></div>' : ''}`; // sections with nothing in them stay out of the way
   } else {
     el.innerHTML = top + `<div class="prof">${face(me.username)}<div><h2>@${esc(me.username)}</h2><p class="soft">${me.private ? 'Private account' : 'Public account'}</p></div></div><form id="bf" class="in2"><label class="lab">About you<textarea id="bio" rows="2" maxlength="200" placeholder="What you like to read">${esc(me.bio)}</textarea></label><div><button>Save</button></div></form>
     <div style="margin-top:20px"><button class="go big" data-do="invite">Invite a friend</button><p class="soft small" style="margin-top:8px">Sends a link that opens your profile, ready to follow.</p></div>${signupsBlock()}${listsBlock()}
@@ -347,7 +348,7 @@ const SOCIAL = {
 };
 $('v-readers').addEventListener('click', e => {
   const t = e.target.closest('button'); if (!t) return; const d = t.dataset, c = t.closest('[data-uid]'), uid = c?.dataset.uid, name = c?.dataset.user, find = () => [...(P.feed || []), ...(P.recent || []), ...(P.same || []), ...(P.page?.list || [])].find(r => r.id === c.dataset.rid);
-  if (d.rt) { P.tab = d.rt; P.page = null; if (d.rt === 'feed' && t.closest('#rtabs')) { P.feed = null; P.follows = null; } if (d.rt === 'feedback' && t.closest('#rtabs')) { P.fb = null; P.fbSent = ''; } if (d.rt === 'together' && t.closest('#rtabs')) P.groups = null; if (d.rt === 'discover' && Date.now() - P.fresh > 12e4) { P.recent = P.match = P.same = P.picks = null; P.fresh = Date.now(); } draw(); scrollTo(0, 0); }
+  if (d.rt) { P.tab = d.rt; P.page = null; if (d.rt === 'feed' && t.closest('#rtabs')) { P.feed = null; P.follows = null; } if (d.rt === 'feedback' && t.closest('#rtabs')) { P.fb = null; P.fbSent = ''; P.fbDone = false; } if (d.rt === 'together' && t.closest('#rtabs')) P.groups = null; if (d.rt === 'discover' && Date.now() - P.fresh > 12e4) { P.recent = P.match = P.same = P.picks = null; P.fresh = Date.now(); } draw(); scrollTo(0, 0); }
   if ('person' in d) openPerson(uid, name); if ('follow' in d) follow(uid || P.page.uid, name || P.page.name); if ('unfollow' in d) unfollow(uid || P.page.uid);
   if ('more' in d) moreSheet(uid, name, c.dataset.rid, find()?.text || P.page?.info?.bio || '');
   if ('reveal' in d) { t.previousElementSibling.hidden = false; t.remove(); }

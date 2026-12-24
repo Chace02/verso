@@ -47,7 +47,7 @@ async function quoteCard(b, q) {
 /* ---------- Daily goal ---------- */
 const aimNow = () => { const t = today(); return D.aim?.k === 'mins' ? D.log.filter(l => l.d === t && !AUDIO.test(D.books[l.id]?.source)).reduce((a, l) => a + l.m, 0) + (D.heard[t] || 0) : D.daily[t] || 0; };
 function aimBlock() {
-  if (!D.aim) return '<div class="aim"><p class="soft">Want a small goal for each day?</p><button data-do="aim">Set a daily goal</button></div>';
+  if (!D.aim) return D.noaim ? '' : '<div class="aim" style="display:block"><p class="soft">Want a small goal for each day?</p><div class="row" style="margin-top:10px"><button data-do="aim">Set a daily goal</button><button class="link" data-do="noaim">No thanks</button></div></div>';
   const n = aimNow(), p = Math.min(1, n / D.aim.n), u = D.aim.k === 'mins' ? 'minutes' : 'pages';
   return `<div class="aim"><svg class="ring" viewBox="0 0 64 64" role="img" aria-label="${n} of ${D.aim.n} ${u} today"><circle cx="32" cy="32" r="27"/><circle class="on" cx="32" cy="32" r="27" pathLength="100" stroke-dasharray="${p * 100} 100" transform="rotate(-90 32 32)" ${p ? '' : 'style="display:none"'}/></svg><p><b>${n} of ${D.aim.n} ${u}</b><br><span class="soft">${p >= 1 ? 'Daily goal met.' : 'today'}</span></p><button data-do="aim">Change</button></div>`;
 }
